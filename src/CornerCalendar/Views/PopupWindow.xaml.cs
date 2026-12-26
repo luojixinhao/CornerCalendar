@@ -662,11 +662,12 @@ public partial class PopupWindow : Window
         SenScheduleButton.ToolTip = _settings.ShowSenSchedule ? "隐藏森日程" : "显示森日程";
     }
 
-    public void RefreshSettings()
+    public void RefreshSettings(bool reloadData, bool reloadSubscriptions)
     {
         CloseDetailWindow();
         ApplySettings();
-        _ = _calendarViewModel.ReloadSettingsAsync();
+        if (reloadData)
+            _ = _calendarViewModel.ReloadSettingsAsync(reloadSubscriptions);
     }
 
     /// <summary>
@@ -693,7 +694,7 @@ public partial class PopupWindow : Window
             : Math.Clamp(_weatherIndex, 0, _weatherLocations.Count - 1);
 
         UpdateWeatherPage();
-        StartWeatherLoad();
+        StartWeatherLoad(forceRefresh: true);
     }
 
     /// <summary>
