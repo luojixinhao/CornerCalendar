@@ -39,11 +39,11 @@ public static partial class TaskbarClockTextComposer
 
     public static bool TryFormat(DateTime now, string? format, out TaskbarClockLines lines, out string error)
     {
-        lines = new TaskbarClockLines(string.Empty, string.Empty);
+        lines = TaskbarClockLines.Empty;
         string[] rows = (format ?? string.Empty).ReplaceLineEndings("\n").Replace(@"\n", "\n").Split('\n');
-        if (rows.Length > 2 || rows[0].Length == 0 || rows.Any(row => row.Contains('\0')))
+        if (rows.Length > ClockTapLayout.MaxLines || rows[0].Length == 0 || rows.Any(row => row.Contains('\0')))
         {
-            error = "请输入一至两行格式，第一行不能为空。";
+            error = $"请输入最多 {ClockTapLayout.MaxLines} 行格式，第一行不能为空。";
             return false;
         }
 
@@ -65,27 +65,48 @@ public static partial class TaskbarClockTextComposer
             _ => match.Value
         };
 
-        string first = Variables().Replace(rows[0], Expand);
-        string second = rows.Length == 2 ? Variables().Replace(rows[1], Expand) : string.Empty;
-        if (first.Length >= ClockTapLayout.LineCapacity || second.Length >= ClockTapLayout.LineCapacity)
+        string[] expanded = new string[rows.Length];
+        for (int index = 0; index < rows.Length; index++)
         {
-            error = $"每行展开后最多可显示 {ClockTapLayout.LineCapacity - 1} 个 UTF-16 字符。";
-            return false;
+            expanded[index] = Variables().Replace(rows[index], Expand);
+            if (expanded[index].Length >= ClockTapLayout.LineCapacity)
+            {
+                error = $"每行展开后最多可显示 {ClockTapLayout.LineCapacity - 1} 个 UTF-16 字符。";
+                return false;
+            }
         }
 
-        lines = new TaskbarClockLines(first, second);
+        lines = new TaskbarClockLines(expanded);
         error = string.Empty;
         return true;
     }
 }
 
-/// <summary>任务栏时钟的两行文本。</summary>
-public readonly record struct TaskbarClockLines(string TimeLine, string DateLine)
+/// <summary>任务栏时钟的多行文本。</summary>
+public sealed class TaskbarClockLines : IEquatable<TaskbarClockLines>
 {
-    /// <summary>把两行文本编码为共享内存需要的形式（裁剪到容量上限、去掉换行）。</summary>
+    /// <summary>空文本。</summary>
+    public static readonly TaskbarClockLines Empty = new();
+
+    private readonly string[] _lines;
+
+    public TaskbarClockLines(params string[] lines)
+    {
+        _lines = lines is { Length: > 0 } ? (string[])lines.Clone() : Array.Empty<string>();
+    }
+
+    public IReadOnlyList<string> Lines => _lines;
+
+    public int Count => _lines.Length;
+
+    /// <summary>把各行编码为共享内存需要的形式（限制行数和容量、去掉换行）。</summary>
     public TaskbarClockLines Sanitize()
     {
-        return new TaskbarClockLines(SanitizeLine(TimeLine), SanitizeLine(DateLine));
+        int count = Math.Min(_lines.Length, ClockTapLayout.MaxLines);
+        string[] sanitized = new string[count];
+        for (int index = 0; index < count; index++)
+            sanitized[index] = SanitizeLine(_lines[index]);
+        return new TaskbarClockLines(sanitized);
     }
 
     private static string SanitizeLine(string? value)
@@ -105,6 +126,36 @@ public readonly record struct TaskbarClockLines(string TimeLine, string DateLine
 
         return builder.ToString();
     }
+
+    public bool Equals(TaskbarClockLines? other)
+    {
+        if (ReferenceEquals(this, other))
+            return true;
+        if (other is null || _lines.Length != other._lines.Length)
+            return false;
+        for (int index = 0; index < _lines.Length; index++)
+        {
+            if (!string.Equals(_lines[index], other._lines[index], StringComparison.Ordinal))
+                return false;
+        }
+
+        return true;
+    }
+
+    public override bool Equals(object? obj) => Equals(obj as TaskbarClockLines);
+
+    public override int GetHashCode()
+    {
+        HashCode hash = new();
+        foreach (string line in _lines)
+            hash.Add(line, StringComparer.Ordinal);
+        return hash.ToHashCode();
+    }
+
+    public static bool operator ==(TaskbarClockLines? left, TaskbarClockLines? right)
+        => left is null ? right is null : left.Equals(right);
+
+    public static bool operator !=(TaskbarClockLines? left, TaskbarClockLines? right) => !(left == right);
 }
 
 /// <summary>与原生 ClockTap.dll 共享内存布局一致的偏移定义。</summary>
@@ -117,16 +168,16 @@ public static class ClockTapLayout
     public const int TextColorOffset = 16;
     public const int VisibleOffset = 20;
     public const int FontFamilyOffset = 24;
-    public const int TimeLineOffset = 152;
-    public const int DateLineOffset = 408;
-
+    public const int LineCountOffset = 152;
+    public const int LinesOffset = LineCountOffset + sizeof(int);
     public const int LineCapacity = 128;
+    public const int MaxLines = 8;
     public const int FontCapacity = 64;
-    public const int MonitorCountOffset = 664;
-    public const int MonitorsOffset = 668;
+    public const int MonitorCountOffset = LinesOffset + MaxLines * LineCapacity * sizeof(char);
+    public const int MonitorsOffset = MonitorCountOffset + sizeof(int);
     public const int MonitorEntrySize = 68;
     public const int MaxMonitors = 64;
-    public const int FallbackTimeOffset = MonitorsOffset + MonitorEntrySize * MaxMonitors;
-    public const int FallbackDateOffset = FallbackTimeOffset + LineCapacity * sizeof(char);
-    public const int TotalSize = FallbackDateOffset + LineCapacity * sizeof(char);
+    public const int FallbackLineCountOffset = MonitorsOffset + MonitorEntrySize * MaxMonitors;
+    public const int FallbackLinesOffset = FallbackLineCountOffset + sizeof(int);
+    public const int TotalSize = FallbackLinesOffset + MaxLines * LineCapacity * sizeof(char);
 }

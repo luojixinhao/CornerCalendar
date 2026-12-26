@@ -14,7 +14,8 @@ public class TaskbarClockFormatTests
     public void ExpandsTemplateAndPreservesSpaces(string format, string first, string second)
     {
         Assert.True(TaskbarClockTextComposer.TryFormat(Example, format, out TaskbarClockLines lines, out string error), error);
-        Assert.Equal(new TaskbarClockLines(first, second), lines);
+        TaskbarClockLines expected = second.Length == 0 ? new TaskbarClockLines(first) : new TaskbarClockLines(first, second);
+        Assert.Equal(expected, lines);
     }
 
     [Theory]
@@ -102,9 +103,34 @@ public class TaskbarClockFormatTests
         Assert.Equal(new TaskbarClockLines("23:59:59", "2024-12-31"), current);
         Assert.Equal(new TaskbarClockLines("00:00:00", "2025-01-01"), fallback);
         Assert.Equal((current, current), TaskbarClockTextComposer.ComposeForDisplay(now.AddMilliseconds(-101), settings));
-        Assert.Equal(5020, ClockTapLayout.FallbackTimeOffset);
-        Assert.Equal(5276, ClockTapLayout.FallbackDateOffset);
-        Assert.Equal(5532, ClockTapLayout.TotalSize);
+        Assert.Equal(152, ClockTapLayout.LineCountOffset);
+        Assert.Equal(156, ClockTapLayout.LinesOffset);
+        Assert.Equal(2204, ClockTapLayout.MonitorCountOffset);
+        Assert.Equal(6560, ClockTapLayout.FallbackLineCountOffset);
+        Assert.Equal(6564, ClockTapLayout.FallbackLinesOffset);
+        Assert.Equal(8612, ClockTapLayout.TotalSize);
+    }
+
+    [Fact]
+    public void SupportsMoreThanTwoLines()
+    {
+        Assert.True(TaskbarClockTextComposer.TryFormat(Example, @"yyyy/mm/dd\nHH:ff:ss\nnn MD\nddd",
+            out TaskbarClockLines lines, out string error), error);
+        Assert.Equal(new TaskbarClockLines("2016/08/22", "18:06:03", "猴年 七月二十", "周一"), lines);
+    }
+
+    [Fact]
+    public void SanitizesLinesAndPreservesBlankRows()
+    {
+        TaskbarClockLines sanitized = new TaskbarClockLines("a\nb", new string('x', 200), "").Sanitize();
+        Assert.Equal(3, sanitized.Count);
+        Assert.Equal("ab", sanitized.Lines[0]);
+        Assert.Equal(new string('x', ClockTapLayout.LineCapacity - 1), sanitized.Lines[1]);
+        Assert.Equal(string.Empty, sanitized.Lines[2]);
+
+        string[] tooMany = new string[ClockTapLayout.MaxLines + 2];
+        Array.Fill(tooMany, "x");
+        Assert.Equal(ClockTapLayout.MaxLines, new TaskbarClockLines(tooMany).Sanitize().Count);
     }
 
     [Fact]
@@ -112,6 +138,16 @@ public class TaskbarClockFormatTests
     {
         Assert.True(TaskbarClockTextComposer.TryFormat(Example, new string('字', 127), out _, out _));
         Assert.False(TaskbarClockTextComposer.TryFormat(Example, new string('字', 126) + "yyyy", out _, out _));
-        Assert.False(TaskbarClockTextComposer.TryFormat(Example, "a\nb\\nc", out _, out _));
+        Assert.True(TaskbarClockTextComposer.TryFormat(Example, "a\nb\\nc", out TaskbarClockLines lines, out string error), error);
+        Assert.Equal(new TaskbarClockLines("a", "b", "c"), lines);
+
+        string[] maximum = new string[ClockTapLayout.MaxLines];
+        Array.Fill(maximum, "x");
+        Assert.True(TaskbarClockTextComposer.TryFormat(Example, string.Join("\\n", maximum), out _, out _));
+
+        string[] tooMany = new string[ClockTapLayout.MaxLines + 1];
+        Array.Fill(tooMany, "x");
+        Assert.False(TaskbarClockTextComposer.TryFormat(Example, string.Join("\\n", tooMany), out _, out _));
+        Assert.False(TaskbarClockTextComposer.TryFormat(Example, "\nabc", out _, out _));
     }
 }

@@ -84,7 +84,7 @@ public class AppSettings
     // 缺少此字段的旧配置保持关闭；首次启动与恢复默认以 default-settings.json 为准。
     public bool TaskbarClockTakeover { get; set; } = false;
 
-    // 是否替换任务栏时钟的显示文本（两行：时间/日期，可含秒、星期、农历）
+    // 是否替换任务栏时钟的显示文本（多行：可含时间、日期、秒、星期、农历）
     public bool TaskbarClockReplaceText { get; set; } = true;
 
     // 0 = 全部自定义，1 = 指定显示器，2 = 全部系统时间。

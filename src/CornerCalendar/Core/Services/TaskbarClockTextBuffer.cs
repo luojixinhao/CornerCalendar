@@ -15,13 +15,14 @@ public sealed class TaskbarClockTextBuffer : IDisposable
     private const string MappingName = @"Local\CornerCalendar.ClockTap";
 
     // v1.4 之前的宿主与固定模块共用 664 字节布局；Windows 按页取整成 4096 字节。
-    // 旧 DLL 占着这个映射时，新宿主按 5020 字节映射会失败，需要等 Explorer 重启把它释放。
+    // 旧版 DLL 占着这个较窄的映射时，新宿主按当前总长映射会失败，需要等 Explorer 重启把它释放。
     private const int LegacyLayoutSize = 664;
 
     /// <summary>共享内存映射失败后的重试间隔；Explorer 重启后应能自动恢复。</summary>
     private static readonly TimeSpan CreateRetryDelay = TimeSpan.FromSeconds(10);
 
     private readonly object _sync = new();
+    private readonly byte[] _stringBuffer = new byte[ClockTapLayout.LineCapacity * sizeof(char)];
     private MemoryMappedFile? _mapping;
     private MemoryMappedViewAccessor? _view;
     private int _version;
@@ -144,8 +145,8 @@ public sealed class TaskbarClockTextBuffer : IDisposable
 
         _staleSectionReported = true;
         string reason = HasLegacyLayout()
-            ? $"同名共享内存仍是旧版布局（{LegacyLayoutSize} 字节），当前版本需要 {ClockTapLayout.TotalSize} 字节，" +
-              "通常是旧版 ClockTap.dll（v1.4 之前的固定模块）仍驻留在 Explorer 中并占着旧映射。"
+            ? $"同名共享内存仍是旧版布局，当前版本需要 {ClockTapLayout.TotalSize} 字节，" +
+              "通常是旧版 ClockTap.dll 仍驻留在 Explorer 中并占着旧映射。"
             : "已存在同名共享内存但无法按当前大小写入，可能是上次注入的映射残留或权限不符。";
         Helpers.ErrorLog.Write(
             "创建任务栏时钟共享内存",
@@ -179,19 +180,27 @@ public sealed class TaskbarClockTextBuffer : IDisposable
                 return false;
 
             BeginWrite();
-            WriteLines(ClockTapLayout.TimeLineOffset, ClockTapLayout.DateLineOffset, lines);
-            WriteLines(ClockTapLayout.FallbackTimeOffset, ClockTapLayout.FallbackDateOffset, hook);
+            WriteLines(ClockTapLayout.LineCountOffset, ClockTapLayout.LinesOffset, lines);
+            WriteLines(ClockTapLayout.FallbackLineCountOffset, ClockTapLayout.FallbackLinesOffset, hook);
             EndWrite();
 
             return true;
         }
     }
 
-    private void WriteLines(int timeOffset, int dateOffset, TaskbarClockLines lines)
+    private void WriteLines(int countOffset, int linesOffset, TaskbarClockLines lines)
     {
-        WriteString(timeOffset, lines.TimeLine, ClockTapLayout.LineCapacity);
-        // 原生时钟把空字符串视为回退系统日期，单行模板用空格留空第二行。
-        WriteString(dateOffset, lines.DateLine.Length == 0 ? " " : lines.DateLine, ClockTapLayout.LineCapacity);
+        if (_view == null)
+            return;
+
+        IReadOnlyList<string> rows = lines.Lines;
+        int count = Math.Min(rows.Count, ClockTapLayout.MaxLines);
+        _view.Write(countOffset, count);
+        for (int index = 0; index < ClockTapLayout.MaxLines; index++)
+        {
+            string value = index < count ? rows[index] : string.Empty;
+            WriteString(linesOffset + index * ClockTapLayout.LineCapacity * sizeof(char), value, ClockTapLayout.LineCapacity);
+        }
     }
 
     public void SetMonitorFormats(AppSettings settings)
@@ -327,13 +336,11 @@ public sealed class TaskbarClockTextBuffer : IDisposable
 
         try
         {
-            byte[] bytes = Encoding.Unicode.GetBytes(value ?? string.Empty);
-            int maxBytes = (capacity - 1) * sizeof(char);
-            int length = Math.Min(bytes.Length, maxBytes);
-            _view.WriteArray(offset, bytes, 0, length);
-            _view.Write(offset + length, (short)0);
-            for (int index = length + sizeof(char); index < capacity * sizeof(char); index += sizeof(char))
-                _view.Write(offset + index, (short)0);
+            Array.Clear(_stringBuffer, 0, _stringBuffer.Length);
+            string text = value ?? string.Empty;
+            int count = Math.Min(text.Length, capacity - 1);
+            Encoding.Unicode.GetBytes(text, 0, count, _stringBuffer, 0);
+            _view.WriteArray(offset, _stringBuffer, 0, capacity * sizeof(char));
         }
         catch (Exception ex)
         {

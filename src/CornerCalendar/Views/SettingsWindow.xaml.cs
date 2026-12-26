@@ -1801,9 +1801,7 @@ public partial class SettingsWindow : Window
     {
         bool valid = TaskbarClockTextComposer.TryFormat(DateTime.Now, ClockFormatBox.Text,
             out TaskbarClockLines lines, out string error);
-        ClockFormatPreview.Text = lines.DateLine.Length == 0
-            ? lines.TimeLine
-            : lines.TimeLine + Environment.NewLine + lines.DateLine;
+        ClockFormatPreview.Text = string.Join(Environment.NewLine, lines.Lines);
         ClockFormatError.Text = error;
         ClockFormatError.Visibility = valid ? Visibility.Collapsed : Visibility.Visible;
 

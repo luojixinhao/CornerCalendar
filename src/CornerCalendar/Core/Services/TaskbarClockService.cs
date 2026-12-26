@@ -7,11 +7,11 @@ using System.Windows.Threading;
 namespace CornerCalendar.Core.Services;
 
 /// <summary>
-/// 任务栏时钟接管服务：把自绘的两行时钟文本注入任务栏，并拦截左键点击打开日历。
+/// 任务栏时钟接管服务：把自绘的多行时钟文本注入任务栏，并拦截左键点击打开日历。
 /// </summary>
 /// <remarks>
 /// Windows 11 优先直写原生时钟，全部自定义时可回退到系统格式化钩子。
-/// Windows 10 子类化 TrayClockWClass，按同一份共享内存自绘两行。
+/// Windows 10 子类化 TrayClockWClass，按同一份共享内存自绘多行。
 /// 宿主负责发布文本、准备符号缓存并管理接管生命周期。
 /// </remarks>
 public sealed class TaskbarClockService : IDisposable

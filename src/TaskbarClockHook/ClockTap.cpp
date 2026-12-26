@@ -1,6 +1,6 @@
 // 任务栏时钟文本接管：在 explorer 进程内实现两套路径。
 //   Windows 11：优先直写原生 XAML 时钟，全部自定义时可回退到系统格式化钩子；
-//   Windows 10：子类化 TrayClockWClass，在 WM_PAINT 中按同一份共享内存自绘两行。
+//   Windows 10：子类化 TrayClockWClass，在 WM_PAINT 中按同一份共享内存自绘多行。
 //
 // 关键点（来自对 Windows 11 26300 的实测）：
 //   - 可见的时钟文本由 SystemTray.dll 调用 GetTimeFormatEx(fmt=nullptr, flags=0x2/0x6)
@@ -152,7 +152,7 @@ namespace
 	volatile LONG g_isWindows11;
 	volatile LONG g_perMonitorXaml;
 
-	// Win10：explorer 里的 TrayClockWClass 子窗口。DLL 注入后子类化这些窗口，WM_PAINT 自绘两行文本。
+	// Win10：explorer 里的 TrayClockWClass 子窗口。DLL 注入后子类化这些窗口，WM_PAINT 自绘多行文本。
 	struct LegacyClock
 	{
 		HWND hwnd;
@@ -165,6 +165,9 @@ namespace
 		WCHAR fontFamily[CLOCKTAP_FONT_CAPACITY];
 		HFONT timeFont;
 		HFONT dateFont;
+		int timeHeight;
+		int dateHeight;
+		int lineGap;
 		volatile LONG active;
 		volatile LONG timerInstalled;
 		bool hidden;
@@ -240,8 +243,8 @@ namespace
 		int textAlign;
 		int textColor;
 		WCHAR fontFamily[CLOCKTAP_FONT_CAPACITY];
-		WCHAR timeLine[CLOCKTAP_LINE_CAPACITY];
-		WCHAR dateLine[CLOCKTAP_LINE_CAPACITY];
+		int lineCount;
+		WCHAR lines[CLOCKTAP_MAX_LINES][CLOCKTAP_LINE_CAPACITY];
 		LONG monitorCount;
 		ClockMonitorFormat monitors[CLOCKTAP_MAX_MONITORS];
 	};
@@ -273,9 +276,15 @@ namespace
 		snapshot.monitorCount = shared->monitorCount;
 		memcpy(snapshot.monitors, shared->monitors, sizeof(snapshot.monitors));
 		wcsncpy_s(snapshot.fontFamily, _countof(snapshot.fontFamily), shared->fontFamily, _TRUNCATE);
-		const bool useFallback = fallback && shared->fallbackTime[0] != L'\0';
-		wcsncpy_s(snapshot.timeLine, _countof(snapshot.timeLine), useFallback ? shared->fallbackTime : shared->timeLine, _TRUNCATE);
-		wcsncpy_s(snapshot.dateLine, _countof(snapshot.dateLine), useFallback ? shared->fallbackDate : shared->dateLine, _TRUNCATE);
+		const ClockTextBlock& text = fallback && shared->fallback.lineCount > 0 && shared->fallback.lines[0][0] != L'\0'
+			? shared->fallback : shared->text;
+		snapshot.lineCount = text.lineCount;
+		if (snapshot.lineCount < 0)
+			snapshot.lineCount = 0;
+		else if (snapshot.lineCount > CLOCKTAP_MAX_LINES)
+			snapshot.lineCount = CLOCKTAP_MAX_LINES;
+		for (int index = 0; index < CLOCKTAP_MAX_LINES; ++index)
+			wcsncpy_s(snapshot.lines[index], CLOCKTAP_LINE_CAPACITY, text.lines[index], _TRUNCATE);
 		MemoryBarrier();
 		if (shared->version != version)
 		{
@@ -296,7 +305,7 @@ namespace
 			return false;
 		}
 
-		bool usable = snapshot.enabled && snapshot.timeLine[0] != L'\0';
+		bool usable = snapshot.enabled && snapshot.lineCount > 0 && snapshot.lines[0][0] != L'\0';
 		ReleaseSRWLockShared(&g_mapLock);
 		snapshot.usable = usable;
 		return usable;
@@ -320,15 +329,57 @@ namespace
 		return MonitorFormat(window, snapshot) == 1;
 	}
 
-	bool ReadSharedLine(wchar_t* timeLine, size_t timeCapacity, wchar_t* dateLine, size_t dateCapacity)
+	void JoinClockLines(wchar_t* out, size_t capacity, const WCHAR (*lines)[CLOCKTAP_LINE_CAPACITY], int count)
 	{
-		SharedSnapshot snapshot = {};
-		if (!ReadSharedSnapshot(snapshot, true) || !AllCustom(snapshot.monitors, snapshot.monitorCount))
-			return false;
+		if (!out || capacity == 0)
+			return;
+		out[0] = L'\0';
+		size_t position = 0;
+		for (int index = 0; index < count; ++index)
+		{
+			if (index > 0 && position + 1 < capacity)
+				out[position++] = L'\n';
+			size_t length = wcslen(lines[index]);
+			if (position + length >= capacity)
+				length = capacity - 1 - position;
+			if (length > 0)
+			{
+				memcpy(out + position, lines[index], length * sizeof(wchar_t));
+				position += length;
+			}
+			out[position] = L'\0';
+		}
+	}
 
-		wcsncpy_s(timeLine, timeCapacity, snapshot.timeLine, _TRUNCATE);
-		wcsncpy_s(dateLine, dateCapacity, snapshot.dateLine, _TRUNCATE);
-		return true;
+	// Windows 11 时间块可换行、日期块仅单行：两行以内沿用时间/日期分块，三行起全部放入时间块。
+	void ComposeDisplayTexts(const SharedSnapshot& snapshot, wchar_t* timeText, size_t timeCapacity, wchar_t* dateText, size_t dateCapacity)
+	{
+		int count = snapshot.lineCount;
+		if (count < 1)
+			count = 1;
+		if (count > CLOCKTAP_MAX_LINES)
+			count = CLOCKTAP_MAX_LINES;
+		if (count <= 2)
+		{
+			wcsncpy_s(timeText, timeCapacity, snapshot.lines[0], _TRUNCATE);
+			if (count == 2)
+				wcsncpy_s(dateText, dateCapacity, snapshot.lines[1], _TRUNCATE);
+			else
+				dateText[0] = L'\0';
+		}
+		else
+		{
+			JoinClockLines(timeText, timeCapacity, snapshot.lines, count);
+			dateText[0] = L'\0';
+		}
+		// 系统时钟把空日期视为回退原生日期，空第二行用空格占位。
+		if (dateText[0] == L'\0')
+			wcsncpy_s(dateText, dateCapacity, L" ", _TRUNCATE);
+	}
+
+	bool ReadAllCustomSnapshot(SharedSnapshot& snapshot)
+	{
+		return ReadSharedSnapshot(snapshot, true) && AllCustom(snapshot.monitors, snapshot.monitorCount);
 	}
 
 	int WriteOut(const wchar_t* text, LPWSTR out, int capacity)
@@ -354,12 +405,14 @@ namespace
 		{
 			if (!g_perMonitorXaml && format == nullptr && CallerIsSystemTray(caller))
 			{
-				wchar_t timeLine[CLOCKTAP_LINE_CAPACITY] = {};
-				wchar_t dateLine[CLOCKTAP_LINE_CAPACITY] = {};
-				if (ReadSharedLine(timeLine, _countof(timeLine), dateLine, _countof(dateLine)))
+				SharedSnapshot snapshot = {};
+				if (ReadAllCustomSnapshot(snapshot))
 				{
-					Log(L"GTF-SUB flags=0x%X text=%s", flags, timeLine);
-					return WriteOut(timeLine, out, capacity);
+					wchar_t timeText[CLOCKTAP_MAX_LINES * CLOCKTAP_LINE_CAPACITY] = {};
+					wchar_t dateText[CLOCKTAP_LINE_CAPACITY] = {};
+					ComposeDisplayTexts(snapshot, timeText, _countof(timeText), dateText, _countof(dateText));
+					Log(L"GTF-SUB flags=0x%X text=%s", flags, timeText);
+					return WriteOut(timeText, out, capacity);
 				}
 			}
 		}
@@ -377,12 +430,14 @@ namespace
 			// 0x41 = DATE_SHORTDATE | DATE_AUTOLAYOUT，正是任务栏时钟第二行；长日期（0x42，悬停提示等）保持系统行为。
 			if (!g_perMonitorXaml && format == nullptr && flags == 0x41 && CallerIsSystemTray(caller))
 			{
-				wchar_t timeLine[CLOCKTAP_LINE_CAPACITY] = {};
-				wchar_t dateLine[CLOCKTAP_LINE_CAPACITY] = {};
-				if (ReadSharedLine(timeLine, _countof(timeLine), dateLine, _countof(dateLine)) && dateLine[0] != L'\0')
+				SharedSnapshot snapshot = {};
+				if (ReadAllCustomSnapshot(snapshot))
 				{
-					Log(L"GDF-SUB flags=0x%X text=%s", flags, dateLine);
-					return WriteOut(dateLine, out, capacity);
+					wchar_t timeText[CLOCKTAP_MAX_LINES * CLOCKTAP_LINE_CAPACITY] = {};
+					wchar_t dateText[CLOCKTAP_LINE_CAPACITY] = {};
+					ComposeDisplayTexts(snapshot, timeText, _countof(timeText), dateText, _countof(dateText));
+					Log(L"GDF-SUB flags=0x%X text=%s", flags, dateText);
+					return WriteOut(dateText, out, capacity);
 				}
 			}
 		}
@@ -632,26 +687,53 @@ namespace
 		}
 	}
 
-	void EnsureClockFonts(LegacyClock* clock, const SharedSnapshot& snapshot, UINT dpi)
+	void EnsureClockFonts(LegacyClock* clock, const SharedSnapshot& snapshot, UINT dpi, int lineCount, int clientHeight)
 	{
 		wchar_t face[CLOCKTAP_FONT_CAPACITY] = {};
 		wcsncpy_s(face, _countof(face), snapshot.fontFamily[0] != L'\0' ? snapshot.fontFamily : L"Segoe UI", _TRUNCATE);
 
+		int timeDips = ClampInt(snapshot.fontSize + 3, 10, 28);
+		int dateDips = ClampInt(snapshot.fontSize, 8, 24);
+		int gapDips = lineCount > 1 ? 2 : 0;
+		if (clientHeight > 0)
+		{
+			int availableDips = MulDiv(clientHeight, 96, static_cast<int>(dpi));
+			int total = timeDips + (lineCount - 1) * (dateDips + gapDips);
+			if (total > availableDips && lineCount > 1)
+			{
+				gapDips = 0;
+				total = timeDips + (lineCount - 1) * dateDips;
+			}
+			if (total > availableDips)
+			{
+				int scale = MulDiv(availableDips, 1000, total);
+				timeDips = ClampInt(MulDiv(timeDips, scale, 1000), 8, timeDips);
+				dateDips = ClampInt(MulDiv(dateDips, scale, 1000), 8, dateDips);
+			}
+		}
+
+		int timeHeight = ScaleForDpi(timeDips, dpi);
+		int dateHeight = ScaleForDpi(dateDips, dpi);
+		int gap = ScaleForDpi(gapDips, dpi);
 		if (clock->timeFont && clock->dateFont
 			&& clock->fontSize == snapshot.fontSize
 			&& clock->dpi == dpi
+			&& clock->timeHeight == timeHeight
+			&& clock->dateHeight == dateHeight
+			&& clock->lineGap == gap
 			&& wcscmp(clock->fontFamily, face) == 0)
 		{
 			return;
 		}
 
 		DeleteClockFonts(clock);
-		int timeHeight = ClampInt(snapshot.fontSize + 3, 10, 28);
-		int dateHeight = ClampInt(snapshot.fontSize, 8, 24);
-		clock->timeFont = CreateClockFont(face, -ScaleForDpi(timeHeight, dpi), FW_SEMIBOLD);
-		clock->dateFont = CreateClockFont(face, -ScaleForDpi(dateHeight, dpi), FW_NORMAL);
+		clock->timeFont = CreateClockFont(face, -timeHeight, FW_SEMIBOLD);
+		clock->dateFont = CreateClockFont(face, -dateHeight, FW_NORMAL);
 		clock->fontSize = snapshot.fontSize;
 		clock->dpi = dpi;
+		clock->timeHeight = timeHeight;
+		clock->dateHeight = dateHeight;
+		clock->lineGap = gap;
 		wcsncpy_s(clock->fontFamily, _countof(clock->fontFamily), face, _TRUNCATE);
 	}
 
@@ -720,6 +802,16 @@ namespace
 		clock->currentWidth = GetClockWidth(clock);
 	}
 
+	bool IsVerticalTaskbar(HWND clockHwnd)
+	{
+		HWND taskbar = GetAncestor(clockHwnd, GA_ROOT);
+		RECT rect = {};
+		if (!taskbar || !GetWindowRect(taskbar, &rect))
+			return false;
+
+		return rect.bottom - rect.top > rect.right - rect.left;
+	}
+
 	COLORREF TextColorForBackground(COLORREF background)
 	{
 		int luminance = (GetRValue(background) * 299 + GetGValue(background) * 587 + GetBValue(background) * 114) / 1000;
@@ -749,21 +841,29 @@ namespace
 		}
 
 		UINT dpi = GetWindowDpiSafe(clock->hwnd);
-		EnsureClockFonts(clock, snapshot, dpi);
+		int lineCount = ClampInt(snapshot.lineCount, 1, CLOCKTAP_MAX_LINES);
+		RECT client = {};
+		GetClientRect(clock->hwnd, &client);
+		EnsureClockFonts(clock, snapshot, dpi, lineCount, client.bottom - client.top);
 
-		int timeWidth = 0;
-		int dateWidth = 0;
+		int contentWidth = 0;
 		HDC dc = GetDC(clock->hwnd);
 		if (dc)
 		{
-			timeWidth = MeasureLine(dc, clock->timeFont, snapshot.timeLine);
-			dateWidth = MeasureLine(dc, clock->dateFont, snapshot.dateLine);
+			for (int index = 0; index < lineCount; ++index)
+			{
+				int width = MeasureLine(dc, index == 0 ? clock->timeFont : clock->dateFont, snapshot.lines[index]);
+				if (width > contentWidth)
+					contentWidth = width;
+			}
 			ReleaseDC(clock->hwnd, dc);
 		}
 
 		int padding = ScaleForDpi(8, dpi);
-		int desired = (timeWidth > dateWidth ? timeWidth : dateWidth) + padding * 2;
-		int maxWidth = clock->originalWidth + ScaleForDpi(120, dpi);
+		int desired = contentWidth + padding * 2;
+		int maxWidth = IsVerticalTaskbar(clock->hwnd)
+			? clock->originalWidth
+			: clock->originalWidth + ScaleForDpi(120, dpi);
 		if (desired > maxWidth)
 			desired = maxWidth;
 		if (desired < clock->originalWidth)
@@ -784,20 +884,18 @@ namespace
 		if (!ReadSharedSnapshot(snapshot) || !snapshot.visible || !UseCustomFormat(clock->hwnd, snapshot))
 			return;
 
+		RECT client = {};
+		GetClientRect(clock->hwnd, &client);
+		if (client.right <= client.left || client.bottom <= client.top)
+			return;
+
 		UINT dpi = GetWindowDpiSafe(clock->hwnd);
-		EnsureClockFonts(clock, snapshot, dpi);
+		int lineCount = ClampInt(snapshot.lineCount, 1, CLOCKTAP_MAX_LINES);
+		EnsureClockFonts(clock, snapshot, dpi, lineCount, client.bottom - client.top);
 
 		HDC dc = GetDC(clock->hwnd);
 		if (!dc)
 			return;
-
-		RECT client = {};
-		GetClientRect(clock->hwnd, &client);
-		if (client.right <= client.left || client.bottom <= client.top)
-		{
-			ReleaseDC(clock->hwnd, dc);
-			return;
-		}
 
 		// 原生过程已经画过背景；从左上角空白处取一个像素，保证深浅色、主题色、强调色都与任务栏一致。
 		COLORREF background = GetPixel(dc, 2, 2);
@@ -818,10 +916,7 @@ namespace
 		SetBkMode(dc, TRANSPARENT);
 		SetTextColor(dc, foreground);
 
-		int timeHeight = ScaleForDpi(ClampInt(snapshot.fontSize + 3, 10, 28), dpi);
-		int dateHeight = ScaleForDpi(ClampInt(snapshot.fontSize, 8, 24), dpi);
-		int gap = ScaleForDpi(2, dpi);
-		int total = timeHeight + gap + dateHeight;
+		int total = clock->timeHeight + (lineCount - 1) * (clock->lineGap + clock->dateHeight);
 		int top = client.top + (client.bottom - client.top - total) / 2;
 		if (top < client.top)
 			top = client.top;
@@ -833,25 +928,23 @@ namespace
 		else if (snapshot.textAlign == 2)
 			align = DT_LEFT;
 
-		RECT timeRect = { client.left + padding, top, client.right - padding, top + timeHeight };
-		RECT dateRect = { client.left + padding, top + timeHeight + gap, client.right - padding, top + total };
-
-		if (clock->timeFont)
+		int y = top;
+		for (int index = 0; index < lineCount; ++index)
 		{
-			HGDIOBJ previous = SelectObject(dc, clock->timeFont);
-			DrawTextW(dc, snapshot.timeLine, -1, &timeRect,
-				DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX | align);
-			if (previous)
-				SelectObject(dc, previous);
-		}
-
-		if (clock->dateFont)
-		{
-			HGDIOBJ previous = SelectObject(dc, clock->dateFont);
-			DrawTextW(dc, snapshot.dateLine, -1, &dateRect,
-				DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX | align);
-			if (previous)
-				SelectObject(dc, previous);
+			int height = index == 0 ? clock->timeHeight : clock->dateHeight;
+			HFONT font = index == 0 ? clock->timeFont : clock->dateFont;
+			if (font)
+			{
+				RECT lineRect = { client.left + padding, y, client.right - padding, y + height };
+				HGDIOBJ previous = SelectObject(dc, font);
+				DrawTextW(dc, snapshot.lines[index], -1, &lineRect,
+					DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX | align);
+				if (previous)
+					SelectObject(dc, previous);
+			}
+			y += height;
+			if (index + 1 < lineCount)
+				y += clock->lineGap;
 		}
 
 		ReleaseDC(clock->hwnd, dc);
@@ -1005,6 +1098,9 @@ namespace
 			clock->fontSize = 0;
 			clock->dpi = 0;
 			clock->fontFamily[0] = L'\0';
+			clock->timeHeight = 0;
+			clock->dateHeight = 0;
+			clock->lineGap = 0;
 			clock->timerInstalled = 0;
 			clock->hidden = false;
 			clock->originallyVisible = IsWindowVisible(hwnd) != FALSE;

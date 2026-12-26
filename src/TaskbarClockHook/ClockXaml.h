@@ -227,7 +227,11 @@ namespace ClockXaml
 		TextBlock text = item.text.get();
 		if (!text || updating || !text.XamlRoot())
 			return false;
-		winrt::hstring desired(item.date ? snapshot.dateLine : snapshot.timeLine);
+		wchar_t timeText[CLOCKTAP_MAX_LINES * CLOCKTAP_LINE_CAPACITY] = {};
+		wchar_t dateText[CLOCKTAP_LINE_CAPACITY] = {};
+		ComposeDisplayTexts(snapshot, timeText, _countof(timeText), dateText, _countof(dateText));
+		const wchar_t* value = item.date ? dateText : timeText;
+		winrt::hstring desired(value);
 		if (text.Text() == desired)
 			return true;
 		updating = true;

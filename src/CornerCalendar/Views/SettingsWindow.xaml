@@ -347,10 +347,10 @@
                                        Foreground="{DynamicResource TextSecondaryBrush}"
                                        FontSize="{DynamicResource FontSizeSecondary}" Margin="0,0,0,10" />
                             <TextBlock FontSize="{DynamicResource FontSizeItemTitle}" FontWeight="SemiBold" Text="时钟格式" Foreground="{DynamicResource TextPrimaryBrush}" />
-                            <TextBox x:Name="ClockFormatBox" AcceptsReturn="True" MinLines="2" MaxLines="3"
+                            <TextBox x:Name="ClockFormatBox" AcceptsReturn="True" MinLines="2" MaxLines="8"
                                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
                                      Padding="6,4" Margin="0,4,0,6" TextChanged="ClockFormatChanged" />
-                            <TextBlock Text="空格按原样显示。按回车或输入 \n 可换行，最多两行。"
+                            <TextBlock Text="空格按原样显示。按回车或输入 \n 可换行，最多八行。"
                                        FontSize="{DynamicResource FontSizeSecondary}" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextSecondaryBrush}" />
                             <TextBlock Text="格式符区分大小写，参照下表手动输入。" TextWrapping="Wrap" Margin="0,0,0,6"
