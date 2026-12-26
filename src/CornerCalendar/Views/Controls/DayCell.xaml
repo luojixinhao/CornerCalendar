@@ -1,7 +1,7 @@
 <UserControl x:Class="CornerCalendar.Views.Controls.DayCell"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             Width="58" Height="62"
+             Width="58" Height="64"
              Cursor="Hand"
              MouseLeftButtonUp="OnDayClick">
 
@@ -39,18 +39,18 @@
                 Panel.ZIndex="3"
                 Visibility="Collapsed">
             <TextBlock x:Name="HolidayBadgeText"
-                       FontSize="8"
+                       FontSize="9"
                        FontWeight="SemiBold"
                        HorizontalAlignment="Center"
                        VerticalAlignment="Center" />
         </Border>
 
-        <!-- 日期格头部：圆圈与数字共用一个 26×26 的定位框，保证数字在圆内垂直居中。
-             圆圈由 28 缩到 26，配合 1.1 倍窗口缩放后视觉直径仍约 28px，上下留白更均匀。 -->
-        <Grid Width="26" Height="26"
+        <!-- 日期格头部：圆圈与数字共用一个 32×32 的定位框，保证数字在圆内垂直居中，
+             并让“31”这类两位数与圆边保留足够间距。 -->
+        <Grid Width="32" Height="32"
               HorizontalAlignment="Center"
               VerticalAlignment="Top"
-              Margin="0,7,0,0">
+              Margin="0,4,0,0">
 
             <!-- 森日程阶段圆圈；今日和蓝色选中圆圈位于更高视觉层 -->
             <Ellipse x:Name="SenCircle"
@@ -81,12 +81,12 @@
         </Grid>
 
         <!-- 今天同时被选中：实心圆外再加一圈淡色同心环，避免点击今天没有样式反馈。
-             环放在 26×26 头部框之外，否则超出布局槽会被裁剪成四段弧。 -->
+             环放在 32×32 头部框之外，否则超出布局槽会被裁剪成四段弧。 -->
         <Ellipse x:Name="TodaySelectedRing"
-                 Width="32" Height="32"
+                 Width="36" Height="36"
                  HorizontalAlignment="Center"
                  VerticalAlignment="Top"
-                 Margin="0,4,0,0"
+                 Margin="0,2,0,0"
                  Stroke="{DynamicResource TodayAccentBrush}"
                  StrokeThickness="1.5"
                  Fill="Transparent"
@@ -98,7 +98,7 @@
         <StackPanel x:Name="CalendarInfoPanel"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Bottom"
-                    Margin="0,0,0,11"
+                    Margin="0,0,0,9"
                     Panel.ZIndex="2">
             <TextBlock x:Name="CalendarInfoText"
                        MaxWidth="58"

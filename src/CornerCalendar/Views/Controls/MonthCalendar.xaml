@@ -24,7 +24,7 @@
                         BorderThickness="0"
                         Cursor="Hand"
                         VerticalAlignment="Center"
-                        ToolTip="上一个月（键盘左方向键）" ><Path Style="{StaticResource ActionIconStyle}" Width="16" Height="16" Data="{StaticResource PreviousIconGeometry}" /></Button>
+                        ToolTip="上一个月（左方向键或向上滚轮）" ><Path Style="{StaticResource ActionIconStyle}" Width="16" Height="16" Data="{StaticResource PreviousIconGeometry}" /></Button>
 
                 <!-- 月份标题 + 今天按钮 -->
                 <Button Style="{StaticResource IconButtonStyle}" Width="Auto" Padding="6,0" x:Name="MonthTitle" Content="{Binding MonthDisplay}"
@@ -60,7 +60,7 @@
                         BorderThickness="0"
                         Cursor="Hand"
                         VerticalAlignment="Center"
-                        ToolTip="下一个月（键盘右方向键）" ><Path Style="{StaticResource ActionIconStyle}" Width="16" Height="16" Data="{StaticResource NextIconGeometry}" /></Button>
+                        ToolTip="下一个月（右方向键或向下滚轮）" ><Path Style="{StaticResource ActionIconStyle}" Width="16" Height="16" Data="{StaticResource NextIconGeometry}" /></Button>
             </StackPanel>
         </Grid>
 

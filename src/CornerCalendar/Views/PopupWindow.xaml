@@ -98,18 +98,20 @@
 
                     <!-- 主视觉：城市与温度同一行，温度放大加粗作为绝对视觉中心 -->
                     <StackPanel Grid.Row="1" Grid.Column="1"
+                                x:Name="WeatherInfoPanel"
                                 VerticalAlignment="Center">
                         <Grid x:Name="WeatherCityGrid" HorizontalAlignment="Stretch">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition x:Name="WeatherCityColumn" Width="*" />
                                 <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="WeatherCityText"
                                        Text="天气"
                                        FontSize="{DynamicResource FontSizeSubtitle}"
                                        FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextPrimaryBrush}"
-                                       TextWrapping="NoWrap"
+                                       TextWrapping="Wrap"
                                        VerticalAlignment="Center" />
                             <TextBlock Grid.Column="1" x:Name="WeatherTemperatureText"
                                        FontSize="{DynamicResource FontSizeHero}"
@@ -124,9 +126,7 @@
                         <TextBlock x:Name="WeatherSummaryText"
                                    FontSize="{DynamicResource FontSizeFootnote}"
                                    Foreground="{DynamicResource TextSecondaryBrush}"
-                                   TextTrimming="CharacterEllipsis"
-                                   HorizontalAlignment="Left"
-                                   MaxWidth="190"
+                                   TextWrapping="Wrap"
                                    Margin="0,2,0,0">
                             <Run x:Name="WeatherConditionRun"
                                  Text="加载中..." />

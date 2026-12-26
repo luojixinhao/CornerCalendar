@@ -34,7 +34,8 @@ public partial class PopupWindow : Window
     private readonly DispatcherTimer _focusLossTimer = new() { Interval = FocusLossHideDelay };
     private const double PopupTravel = 12;
     private const double MinWeatherCityFontSize = 8;
-    private static readonly TimeSpan FocusLossHideDelay = TimeSpan.FromSeconds(3);
+    private const double MinWeatherSummaryFontSize = 8;
+    private static readonly TimeSpan FocusLossHideDelay = TimeSpan.FromSeconds(1);
     internal bool IsPopupOpen { get; private set; }
 
     public PopupWindow()
@@ -68,9 +69,17 @@ public partial class PopupWindow : Window
         _focusLossTimer.Tick += OnFocusLossTimerTick;
         Deactivated += OnPopupDeactivated;
         Activated += OnPopupActivated;
+        Application? application = Application.Current;
+        if (application != null)
+        {
+            application.Activated += OnApplicationActivated;
+            application.Deactivated += OnApplicationDeactivated;
+        }
         IsVisibleChanged += OnClockVisibilityChanged;
-        WeatherCityGrid.SizeChanged += OnWeatherCityLayoutChanged;
-        WeatherTemperatureText.SizeChanged += OnWeatherCityLayoutChanged;
+        WeatherInfoPanel.SizeChanged += OnWeatherLayoutChanged;
+        WeatherCityGrid.SizeChanged += OnWeatherLayoutChanged;
+        WeatherTemperatureText.SizeChanged += OnWeatherLayoutChanged;
+        WeatherSummaryText.SizeChanged += OnWeatherLayoutChanged;
 
         // 窗口尺寸变化时重新定位（异步加载事件后窗口变高）
         SizeChanged += OnSizeChanged;
@@ -78,8 +87,9 @@ public partial class PopupWindow : Window
         // 点击日期格显示当天详情，详情中同时展示节日信息和历史资料
         Calendar.DateClicked += OnDateClicked;
 
-        // 主面板激活后支持使用左右方向键切换月份
+        // 主面板激活后支持使用左右方向键或鼠标滚轮切换月份
         PreviewKeyDown += OnPreviewKeyDown;
+        PreviewMouseWheel += OnPreviewMouseWheel;
 
         // 面板保持打开时跨过午夜也要移动今日标记
         _dayChangeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
@@ -125,6 +135,22 @@ public partial class PopupWindow : Window
         }
     }
 
+    private void OnPreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (e.Delta == 0)
+            return;
+
+        if (EventScrollViewer.IsMouseOver && EventScrollViewer.ScrollableHeight > 0)
+            return;
+
+        if (e.Delta > 0)
+            _calendarViewModel.NavigatePreviousMonth();
+        else
+            _calendarViewModel.NavigateNextMonth();
+
+        e.Handled = true;
+    }
+
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         _dayChangeTimer.Start();
@@ -132,6 +158,8 @@ public partial class PopupWindow : Window
         UpdateNoEventsVisibility();
         UpdateErrorVisibility();
         UpdateWeatherPage();
+        UpdateWeatherLayout();
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(UpdateWeatherLayout));
     }
 
     /// <summary>
@@ -158,6 +186,8 @@ public partial class PopupWindow : Window
             PopupSlide.Y = PopupTravel;
             UpdateSenScheduleButton();
             _ = _calendarViewModel.RefreshForNewDayAsync();
+            ApplyFontSizeOffset();
+            ApplyPanelScale();
             StartWeatherLoad();
             Show();
         }
@@ -244,22 +274,34 @@ public partial class PopupWindow : Window
     private void SetWeatherCityText(string text)
     {
         WeatherCityText.Text = text;
-        UpdateWeatherCityFont();
+        UpdateWeatherLayout();
     }
 
-    private void OnWeatherCityLayoutChanged(object sender, SizeChangedEventArgs e)
+    private void OnWeatherLayoutChanged(object sender, SizeChangedEventArgs e)
+    {
+        UpdateWeatherLayout();
+    }
+
+    private void UpdateWeatherLayout()
     {
         UpdateWeatherCityFont();
+        UpdateWeatherSummaryFont();
     }
 
     private void UpdateWeatherCityFont()
     {
-        if (WeatherCityText is null || WeatherCityColumn is null)
+        if (WeatherCityText is null || WeatherInfoPanel is null || WeatherTemperatureText is null)
             return;
 
-        double availableWidth = WeatherCityColumn.ActualWidth;
-        if (double.IsNaN(availableWidth) || availableWidth <= 0)
+        double availableWidth = WeatherInfoPanel.ActualWidth - GetWeatherTemperatureOuterWidth();
+        if (double.IsNaN(availableWidth) || double.IsInfinity(availableWidth) || availableWidth <= 0)
             return;
+
+        if (double.IsInfinity(WeatherCityText.MaxWidth)
+            || Math.Abs(WeatherCityText.MaxWidth - availableWidth) > 0.01)
+        {
+            WeatherCityText.MaxWidth = availableWidth;
+        }
 
         double baseFontSize = TryFindResource("FontSizeSubtitle") is double subtitleSize
             ? subtitleSize
@@ -274,13 +316,50 @@ public partial class PopupWindow : Window
             WeatherCityText.FontSize = fontSize;
     }
 
+    private double GetWeatherTemperatureOuterWidth()
+    {
+        if (WeatherTemperatureText.ActualWidth > 0)
+        {
+            return WeatherTemperatureText.ActualWidth
+                + WeatherTemperatureText.Margin.Left
+                + WeatherTemperatureText.Margin.Right;
+        }
+
+        if (WeatherTemperatureText.DesiredSize.Width > 0)
+            return WeatherTemperatureText.DesiredSize.Width;
+
+        return WeatherTemperatureText.Margin.Left + WeatherTemperatureText.Margin.Right;
+    }
+
+    private void UpdateWeatherSummaryFont()
+    {
+        if (WeatherSummaryText is null || WeatherConditionRun is null || WeatherFeelsLikeRun is null)
+            return;
+
+        double availableWidth = WeatherSummaryText.ActualWidth;
+        if (double.IsNaN(availableWidth) || double.IsInfinity(availableWidth) || availableWidth <= 0)
+            return;
+
+        string summaryText = $"{WeatherConditionRun.Text} ｜ 体感 {WeatherFeelsLikeRun.Text}";
+        double baseFontSize = TryFindResource("FontSizeFootnote") is double footnoteSize
+            ? footnoteSize
+            : 10;
+        double fontSize = AutoFitTextHelper.CalculateFontSize(
+            WeatherSummaryText,
+            summaryText,
+            baseFontSize,
+            availableWidth,
+            MinWeatherSummaryFontSize);
+        if (Math.Abs(WeatherSummaryText.FontSize - fontSize) > 0.01)
+            WeatherSummaryText.FontSize = fontSize;
+    }
+
     private void OnPopupDeactivated(object? sender, EventArgs e)
     {
         if (!IsPopupOpen)
             return;
 
-        _focusLossTimer.Stop();
-        _focusLossTimer.Start();
+        StartFocusLossTimer();
     }
 
     private void OnPopupActivated(object? sender, EventArgs e)
@@ -288,34 +367,53 @@ public partial class PopupWindow : Window
         _focusLossTimer.Stop();
     }
 
+    private void OnApplicationActivated(object? sender, EventArgs e)
+    {
+        _focusLossTimer.Stop();
+    }
+
+    private void OnApplicationDeactivated(object? sender, EventArgs e)
+    {
+        if (!IsPopupOpen || !IsVisible)
+            return;
+
+        StartFocusLossTimer();
+    }
+
+    private void StartFocusLossTimer()
+    {
+        _focusLossTimer.Stop();
+        _focusLossTimer.Start();
+    }
+
     private void OnFocusLossTimerTick(object? sender, EventArgs e)
     {
-        if (!IsPopupOpen || !IsVisible || IsActive)
+        if (!IsPopupOpen || !IsVisible)
         {
             _focusLossTimer.Stop();
             return;
         }
 
-        if (HasOpenCompanionWindow())
+        if (HasApplicationFocus())
             return;
 
         _focusLossTimer.Stop();
         HidePopup();
     }
 
-    private bool HasOpenCompanionWindow()
+    private static bool HasApplicationFocus()
     {
-        if (_detailWindow?.IsVisible == true || _weatherForecastWindow?.IsVisible == true)
-            return true;
+        Application? application = Application.Current;
+        if (application is null)
+            return false;
 
-        foreach (Window window in OwnedWindows)
+        foreach (Window window in application.Windows)
         {
-            if (window.IsVisible)
+            if (window.IsVisible && window.IsActive)
                 return true;
         }
 
-        return Application.Current?.Windows.OfType<SettingsWindow>()
-            .Any(window => window.IsVisible) == true;
+        return false;
     }
 
     private void StartWeatherLoad(bool forceRefresh = false)
@@ -363,6 +461,7 @@ public partial class PopupWindow : Window
                 _pendingForecastOpen = false;
                 ApplyWeatherSurface(WeatherIconKind.Unknown);
                 WeatherConditionRun.Text = "天气获取失败";
+                UpdateWeatherSummaryFont();
                 WeatherSection.ToolTip = "天气获取失败";
                 return;
             }
@@ -401,6 +500,7 @@ public partial class PopupWindow : Window
             {
                 _pendingForecastOpen = false;
                 WeatherConditionRun.Text = "天气获取失败";
+                UpdateWeatherSummaryFont();
             }
         }
     }
@@ -649,7 +749,7 @@ public partial class PopupWindow : Window
             Resources[key] = baseSize * MainWindowScale * scale;
         }
 
-        UpdateWeatherCityFont();
+        UpdateWeatherLayout();
     }
 
     /// <summary>
@@ -713,6 +813,7 @@ public partial class PopupWindow : Window
             WeatherWindRun.Text = "-- km/h";
             WeatherFeelsLikeRun.Text = "--°";
             WeatherHumidityRun.Text = "--%";
+            UpdateWeatherSummaryFont();
             return;
         }
 
@@ -729,6 +830,7 @@ public partial class PopupWindow : Window
         WeatherFeelsLikeRun.SetResourceReference(
             System.Windows.Documents.TextElement.ForegroundProperty,
             GetTemperatureBrushKey(weather.FeelsLikeTemperature));
+        UpdateWeatherSummaryFont();
     }
 
     private static string GetTemperatureBrushKey(double temperature)
@@ -772,6 +874,12 @@ public partial class PopupWindow : Window
     {
         _clockTimer.Stop();
         _focusLossTimer.Stop();
+        Application? application = Application.Current;
+        if (application != null)
+        {
+            application.Activated -= OnApplicationActivated;
+            application.Deactivated -= OnApplicationDeactivated;
+        }
         IsVisibleChanged -= OnClockVisibilityChanged;
         DisposeChildWindows();
         if (_weatherLoadCts != null)
