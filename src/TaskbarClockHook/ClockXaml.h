@@ -26,6 +26,17 @@ namespace ClockXaml
 		bool date = false;
 		int64_t token = 0;
 		HWND taskbar = nullptr;
+		winrt::Windows::UI::Xaml::Media::Brush originalForeground{ nullptr };
+		Binding foregroundBinding{ nullptr };
+		bool hasLocalForeground = false;
+		int64_t foregroundToken = 0;
+		int appliedColor = 0;
+		bool colorApplied = false;
+		double originalFontSize = 0;
+		Binding fontSizeBinding{ nullptr };
+		int64_t fontSizeToken = 0;
+		int appliedFontSize = 0;
+		bool fontSizeApplied = false;
 	};
 
 	struct HiddenClock
@@ -222,6 +233,64 @@ namespace ClockXaml
 		return element && element.XamlRoot() ? element.XamlRoot().Content().try_as<FrameworkElement>() : nullptr;
 	}
 
+	bool HasLocalForeground(const TextBlock& text)
+	{
+		winrt::Windows::Foundation::IInspectable value = text.ReadLocalValue(TextBlock::ForegroundProperty());
+		return value && value.try_as<winrt::Windows::UI::Xaml::Media::Brush>();
+	}
+
+	void RestoreForeground(TextOverride& item)
+	{
+		if (!item.colorApplied)
+			return;
+		TextBlock text = item.text.get();
+		if (!text)
+			return;
+		updating = true;
+		try
+		{
+			if (item.foregroundBinding)
+				text.SetBinding(TextBlock::ForegroundProperty(), item.foregroundBinding);
+			else if (item.hasLocalForeground && item.originalForeground)
+				text.Foreground(item.originalForeground);
+			else
+				text.ClearValue(TextBlock::ForegroundProperty());
+		}
+		catch (...)
+		{
+			updating = false;
+			throw;
+		}
+		updating = false;
+		item.colorApplied = false;
+		item.appliedColor = 0;
+	}
+
+	void RestoreFontSize(TextOverride& item)
+	{
+		if (!item.fontSizeApplied)
+			return;
+		TextBlock text = item.text.get();
+		if (!text)
+			return;
+		updating = true;
+		try
+		{
+			if (item.fontSizeBinding)
+				text.SetBinding(TextBlock::FontSizeProperty(), item.fontSizeBinding);
+			else
+				text.FontSize(item.originalFontSize);
+		}
+		catch (...)
+		{
+			updating = false;
+			throw;
+		}
+		updating = false;
+		item.fontSizeApplied = false;
+		item.appliedFontSize = 0;
+	}
+
 	bool WriteText(TextOverride& item, const SharedSnapshot& snapshot)
 	{
 		TextBlock text = item.text.get();
@@ -242,12 +311,69 @@ namespace ClockXaml
 		return text.Text() == desired;
 	}
 
+	bool WriteColor(TextOverride& item, const SharedSnapshot& snapshot)
+	{
+		TextBlock text = item.text.get();
+		if (!text || updating || !text.XamlRoot())
+			return false;
+		if (snapshot.textColor == 0)
+		{
+			RestoreForeground(item);
+			return true;
+		}
+		if (item.colorApplied && item.appliedColor == snapshot.textColor)
+			return true;
+
+		COLORREF value = static_cast<COLORREF>(snapshot.textColor);
+		winrt::Windows::UI::Color color{};
+		color.A = 255;
+		color.R = GetRValue(value);
+		color.G = GetGValue(value);
+		color.B = GetBValue(value);
+		winrt::Windows::UI::Xaml::Media::SolidColorBrush brush(color);
+		updating = true;
+		try { text.Foreground(brush); }
+		catch (...) { updating = false; throw; }
+		updating = false;
+		item.colorApplied = true;
+		item.appliedColor = snapshot.textColor;
+
+		return true;
+	}
+
+	bool WriteFontSize(TextOverride& item, const SharedSnapshot& snapshot)
+	{
+		TextBlock text = item.text.get();
+		if (!text || updating || !text.XamlRoot())
+			return false;
+		if (snapshot.fontSize <= 0)
+		{
+			RestoreFontSize(item);
+			return true;
+		}
+		if (item.fontSizeApplied && item.appliedFontSize == snapshot.fontSize)
+			return true;
+
+		updating = true;
+		try { text.FontSize(static_cast<double>(snapshot.fontSize)); }
+		catch (...) { updating = false; throw; }
+		updating = false;
+		item.fontSizeApplied = true;
+		item.appliedFontSize = snapshot.fontSize;
+
+		return true;
+	}
+
 	void Restore(TextOverride& item)
 	{
 		TextBlock text = item.text.get();
 		if (!text)
 			return;
 		text.UnregisterPropertyChangedCallback(TextBlock::TextProperty(), item.token);
+		text.UnregisterPropertyChangedCallback(TextBlock::ForegroundProperty(), item.foregroundToken);
+		text.UnregisterPropertyChangedCallback(TextBlock::FontSizeProperty(), item.fontSizeToken);
+		RestoreForeground(item);
+		RestoreFontSize(item);
 		if (item.binding)
 			text.SetBinding(TextBlock::TextProperty(), item.binding);
 		else
@@ -326,6 +452,15 @@ namespace ClockXaml
 						winrt::Windows::UI::Xaml::Data::BindingExpression binding = text.GetBindingExpression(TextBlock::TextProperty());
 						if (binding)
 							created->binding = binding.ParentBinding();
+						created->originalForeground = text.Foreground();
+						created->hasLocalForeground = HasLocalForeground(text);
+						winrt::Windows::UI::Xaml::Data::BindingExpression foregroundBinding = text.GetBindingExpression(TextBlock::ForegroundProperty());
+						if (foregroundBinding)
+							created->foregroundBinding = foregroundBinding.ParentBinding();
+						created->originalFontSize = text.FontSize();
+						winrt::Windows::UI::Xaml::Data::BindingExpression fontSizeBinding = text.GetBindingExpression(TextBlock::FontSizeProperty());
+						if (fontSizeBinding)
+							created->fontSizeBinding = fontSizeBinding.ParentBinding();
 						item = created.get();
 						item->token = text.RegisterPropertyChangedCallback(TextBlock::TextProperty(),
 							[item](const DependencyObject& sender, const DependencyProperty&)
@@ -341,10 +476,57 @@ namespace ClockXaml
 								}
 								catch (...) {}
 							});
+						item->foregroundToken = text.RegisterPropertyChangedCallback(TextBlock::ForegroundProperty(),
+							[item](const DependencyObject& sender, const DependencyProperty&)
+							{
+								if (updating)
+									return;
+								try
+								{
+									TextBlock target = sender.as<TextBlock>();
+									SharedSnapshot current = {};
+									if (!ReadSharedSnapshot(current) || !UseCustomFormat(item->taskbar, current))
+										return;
+									item->originalForeground = target.Foreground();
+									item->hasLocalForeground = HasLocalForeground(target);
+									winrt::Windows::UI::Xaml::Data::BindingExpression expression = target.GetBindingExpression(TextBlock::ForegroundProperty());
+									if (expression)
+										item->foregroundBinding = expression.ParentBinding();
+									else
+										item->foregroundBinding = Binding{ nullptr };
+									item->colorApplied = false;
+									item->appliedColor = 0;
+									WriteColor(*item, current);
+								}
+								catch (...) {}
+							});
+						item->fontSizeToken = text.RegisterPropertyChangedCallback(TextBlock::FontSizeProperty(),
+							[item](const DependencyObject& sender, const DependencyProperty&)
+							{
+								if (updating)
+									return;
+								try
+								{
+									TextBlock target = sender.as<TextBlock>();
+									SharedSnapshot current = {};
+									if (!ReadSharedSnapshot(current) || !UseCustomFormat(item->taskbar, current))
+										return;
+									item->originalFontSize = target.FontSize();
+									winrt::Windows::UI::Xaml::Data::BindingExpression expression = target.GetBindingExpression(TextBlock::FontSizeProperty());
+									if (expression)
+										item->fontSizeBinding = expression.ParentBinding();
+									else
+										item->fontSizeBinding = Binding{ nullptr };
+									item->fontSizeApplied = false;
+									item->appliedFontSize = 0;
+									WriteFontSize(*item, current);
+								}
+								catch (...) {}
+							});
 						overrides.push_back(std::move(created));
 						Log(L"XAML-CLOCK hwnd=%p name=%s", taskbar, element.Name().c_str());
 					}
-					if (WriteText(*item, snapshot))
+					if (WriteText(*item, snapshot) && WriteColor(*item, snapshot) && WriteFontSize(*item, snapshot))
 						parts |= item->date ? Date : Time;
 				}
 			}
@@ -385,7 +567,7 @@ namespace ClockXaml
 			TextOverride& item = **it;
 			if (item.taskbar == taskbar)
 			{
-				if (!custom || !WriteText(item, snapshot))
+				if (!custom || !WriteText(item, snapshot) || !WriteColor(item, snapshot) || !WriteFontSize(item, snapshot))
 				{
 					Restore(item);
 					it = overrides.erase(it);

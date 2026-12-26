@@ -141,6 +141,37 @@ public class ChinaCalendarServiceTests
     }
 
     [Fact]
+    public void 内置日历包含公共节日补充源()
+    {
+        Assert.Contains(ChinaCalendarService.BuiltInSources, source =>
+            source.Name == "中国日历-公共节日补充"
+            && source.Url == ChinaCalendarService.SupplementalFestivalUrl);
+    }
+
+    [Fact]
+    public void 公共节日补充只保留现有内置源未覆盖的节日()
+    {
+        DateTime christmasEve = new(2026, 12, 24);
+        DateTime christmas = new(2026, 12, 25);
+        List<CalendarEvent> baseEvents = new()
+        {
+            new("『妇女节 部分公民假期』", new DateTime(2026, 3, 8), new DateTime(2026, 3, 9), true, "中国日历-节日纪念日", "#000000"),
+            new("『[中国人的平安夜]长津湖战役胜利76周年纪念日』", christmasEve, christmasEve.AddDays(1), true, "中国日历-节日纪念日", "#000000")
+        };
+        List<CalendarEvent> supplemental = new()
+        {
+            new("妇女节", new DateTime(2026, 3, 8), new DateTime(2026, 3, 9), true, "中国日历-公共节日补充", "#000000"),
+            new("平安夜", christmasEve, christmasEve.AddDays(1), true, "中国日历-公共节日补充", "#000000"),
+            new("圣诞节", christmas, christmas.AddDays(1), true, "中国日历-公共节日补充", "#000000")
+        };
+
+        List<CalendarEvent> added = ChinaCalendarService.SelectNewSupplementalEvents(baseEvents, supplemental);
+
+        CalendarEvent only = Assert.Single(added);
+        Assert.Equal("圣诞节", only.Title);
+    }
+
+    [Fact]
     public void 法定节假日和节日源的同名全天事件只保留一条()
     {
         DateTime date = new(2026, 9, 25);

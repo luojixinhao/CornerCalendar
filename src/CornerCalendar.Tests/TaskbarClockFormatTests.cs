@@ -103,6 +103,8 @@ public class TaskbarClockFormatTests
         Assert.Equal(new TaskbarClockLines("23:59:59", "2024-12-31"), current);
         Assert.Equal(new TaskbarClockLines("00:00:00", "2025-01-01"), fallback);
         Assert.Equal((current, current), TaskbarClockTextComposer.ComposeForDisplay(now.AddMilliseconds(-101), settings));
+        Assert.Equal(8, ClockTapLayout.FontSizeOffset);
+        Assert.Equal(16, ClockTapLayout.TextColorOffset);
         Assert.Equal(152, ClockTapLayout.LineCountOffset);
         Assert.Equal(156, ClockTapLayout.LinesOffset);
         Assert.Equal(2204, ClockTapLayout.MonitorCountOffset);

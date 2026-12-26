@@ -5,6 +5,7 @@ using Microsoft.Win32;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -29,12 +30,28 @@ public class IcsUrlItem
 }
 
 /// <summary>
-/// 天气位置设置项。City 为空时表示使用当前公网 IP 自动定位。
+/// 天气位置设置项。Name 为空且无坐标时表示使用当前公网 IP 自动定位。
 /// </summary>
 public class WeatherLocationItem
 {
     public int Index { get; set; }
-    public string City { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Region { get; set; } = "";
+    public double? Latitude { get; set; }
+    public double? Longitude { get; set; }
+
+    public bool HasCoordinates => Latitude.HasValue && Longitude.HasValue;
+
+    public bool IsAutomatic => string.IsNullOrWhiteSpace(Name) && !HasCoordinates;
+
+    public string DisplayName => IsAutomatic ? "自动定位（公网 IP）" : Name;
+
+    public Visibility RegionVisibility =>
+        string.IsNullOrWhiteSpace(Region) ? Visibility.Collapsed : Visibility.Visible;
+
+    public string CoordinateText => HasCoordinates
+        ? string.Create(CultureInfo.InvariantCulture, $"{Latitude:0.#####}, {Longitude:0.#####}")
+        : "按名称解析";
 }
 
 public sealed class ClockMonitorOption
@@ -92,6 +109,8 @@ public partial class SettingsWindow : Window
     private SenScheduleIteration? _senDragItem;
     private Point _senDragStartPoint;
     private readonly List<WeatherLocationItem> _weatherLocations = new();
+    private readonly List<WeatherLocationCandidate> _weatherSearchCandidates = new();
+    private CancellationTokenSource? _weatherSearchCts;
     private readonly ObservableCollection<HolidayFilterOption> _holidayFilterOptions = new();
     private WeatherLocationItem? _weatherDragItem;
     private Point _weatherDragStartPoint;
@@ -102,7 +121,14 @@ public partial class SettingsWindow : Window
 
     private static readonly string[] FontSizeLabels = { "最小", "较小", "标准", "较大", "最大" };
     private static readonly int[] IcsRefreshValues = { 10, 30, 60, 120 };
-    private static readonly int[] WeatherRefreshValues = { 30, 60, 120, 240 };
+    private static readonly int[] WeatherRefreshValues = WeatherService.RefreshMinuteIntervals;
+    private static readonly string[] ClockTextColorValues =
+    {
+        "", "#FFFFFF", "#D4D4D4", "#000000", "#E53935", "#FB8C00",
+        "#FDD835", "#43A047", "#00ACC1", "#1E88E5", "#8E24AA", "#D81B60"
+    };
+    private const int MinClockFontSize = 8;
+    private const int MaxClockFontSize = 24;
 
     private static readonly string[] SubscriptionColors = {
         "#FF6D00", "#0078D4", "#E91E63", "#00897B", "#7B1FA2", "#C62828", "#2E7D32", "#F57F17"
@@ -148,6 +174,7 @@ public partial class SettingsWindow : Window
 
         // #2 字体大小
         FontSizeSlider.Value = _settings.FontSizeOffset;
+        PopupLargePanelToggle.IsChecked = _settings.PopupLargePanel;
         PopupAnimationToggle.IsChecked = _settings.PopupAnimationEnabled;
         PopupOpenDurationBox.Text = Math.Clamp(_settings.PopupOpenAnimationMilliseconds, 0, 2000).ToString();
         PopupCloseDurationBox.Text = Math.Clamp(_settings.PopupCloseAnimationMilliseconds, 0, 2000).ToString();
@@ -199,7 +226,9 @@ public partial class SettingsWindow : Window
         QWeatherPrivateKeyTextBox.Text = _settings.QWeatherPrivateKey ?? "";
         UpdateWeatherProviderPanels();
         int weatherRefreshIndex = Array.IndexOf(WeatherRefreshValues, _settings.WeatherRefreshMinutes);
-        WeatherRefreshCombo.SelectedIndex = weatherRefreshIndex >= 0 ? weatherRefreshIndex : 2;
+        WeatherRefreshCombo.SelectedIndex = weatherRefreshIndex >= 0
+            ? weatherRefreshIndex
+            : Math.Max(0, Array.IndexOf(WeatherRefreshValues, WeatherService.DefaultWeatherRefreshMinutes));
 
         ShowHistoryTodayCheckBox.IsChecked = _settings.ShowHistoryToday;
         HashSet<string> historyCategories = (_settings.HistoryCategories ?? new List<string>())
@@ -222,16 +251,20 @@ public partial class SettingsWindow : Window
         };
 
         _weatherLocations.Clear();
-        List<string> savedLocations = _settings.WeatherLocations ?? new List<string>();
+        List<WeatherLocation> savedLocations = _settings.WeatherLocations ?? new List<WeatherLocation>();
         if (savedLocations.Count == 0)
-            savedLocations.Add("");
+            savedLocations.Add(new WeatherLocation());
 
         for (int i = 0; i < savedLocations.Count; i++)
         {
+            WeatherLocation location = savedLocations[i];
             _weatherLocations.Add(new WeatherLocationItem
             {
                 Index = i,
-                City = savedLocations[i]
+                Name = location.Name ?? "",
+                Region = location.Region ?? "",
+                Latitude = location.Latitude,
+                Longitude = location.Longitude
             });
         }
         RefreshWeatherLocationList();
@@ -251,6 +284,15 @@ public partial class SettingsWindow : Window
         ClockDisplayModeCombo.SelectedIndex = _settings.TaskbarClockReplaceText
             ? (int)_settings.TaskbarClockDisplayMode : (int)TaskbarClockDisplayMode.System;
         LoadClockMonitors(_settings);
+        int clockColorIndex = Array.FindIndex(ClockTextColorValues,
+            color => string.Equals(color, _settings.TaskbarClockTextColor, StringComparison.OrdinalIgnoreCase));
+        ClockTextColorCombo.SelectedIndex = clockColorIndex >= 0 ? clockColorIndex : 0;
+        UpdateClockTextColorPreview();
+        ClockFontSizeSlider.Value = Math.Clamp(
+            _settings.TaskbarClockFontSize,
+            MinClockFontSize,
+            MaxClockFontSize);
+        UpdateClockFontSizeLabel();
         ClockFormatBox.Text = _settings.TaskbarClockFormat ?? TaskbarClockTextComposer.DefaultFormat;
         UpdateTaskbarClockStylePanelState();
 
@@ -710,6 +752,60 @@ public partial class SettingsWindow : Window
     {
         int idx = (int)FontSizeSlider.Value + 2; // -2..2 → 0..4
         FontSizeLabel.Text = FontSizeLabels[idx];
+    }
+
+    private void ClockTextColorCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateClockTextColorPreview();
+    }
+
+    private void ClockFontSizeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        UpdateClockFontSizeLabel();
+    }
+
+    private string GetSelectedClockTextColor()
+    {
+        int index = ClockTextColorCombo.SelectedIndex;
+        return index >= 0 && index < ClockTextColorValues.Length
+            ? ClockTextColorValues[index]
+            : string.Empty;
+    }
+
+    private void UpdateClockTextColorPreview()
+    {
+        if (ClockTextColorSwatch == null || ClockTextColorCombo == null)
+            return;
+
+        string color = GetSelectedClockTextColor();
+        if (string.IsNullOrEmpty(color))
+        {
+            ClockTextColorSwatch.Visibility = Visibility.Collapsed;
+            ClockTextColorSwatch.Background = null;
+            return;
+        }
+
+        try
+        {
+            Color parsed = (Color)ColorConverter.ConvertFromString(color);
+            SolidColorBrush brush = new(parsed);
+            brush.Freeze();
+            ClockTextColorSwatch.Background = brush;
+            ClockTextColorSwatch.Visibility = Visibility.Visible;
+        }
+        catch (FormatException)
+        {
+            ClockTextColorSwatch.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void UpdateClockFontSizeLabel()
+    {
+        if (ClockFontSizeLabel == null || ClockFontSizeSlider == null)
+            return;
+
+        int value = (int)Math.Round(ClockFontSizeSlider.Value);
+        ClockFontSizeLabel.Text = value.ToString(CultureInfo.InvariantCulture);
     }
 
     private void OnCategoryChanged(object sender, SelectionChangedEventArgs e)
@@ -1358,6 +1454,7 @@ public partial class SettingsWindow : Window
     private void OnWeatherProviderChanged(object sender, SelectionChangedEventArgs e)
     {
         UpdateWeatherProviderPanels();
+        ClearWeatherSearchResults();
     }
 
     /// <summary>
@@ -1380,22 +1477,160 @@ public partial class SettingsWindow : Window
             : "Open-Meteo 免费且无需密钥，可直接使用；也可替换为兼容其接口格式的服务地址。";
     }
 
-    private void OnAddWeatherLocation(object sender, RoutedEventArgs e)
+    private void OnSearchWeatherLocation(object sender, RoutedEventArgs e)
     {
-        string city = NewWeatherCityTextBox.Text.Trim();
-        if (string.IsNullOrWhiteSpace(city))
+        _ = SearchWeatherLocationAsync();
+    }
+
+    private async Task SearchWeatherLocationAsync()
+    {
+        string query = NewWeatherCityTextBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(query))
         {
-            MessageBox.Show("请输入城市名称", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show("请输入城市或区县名称", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
+
+        WeatherProviderKind provider = WeatherProviderCombo.SelectedIndex == 1
+            ? WeatherProviderKind.QWeather
+            : WeatherProviderKind.OpenMeteo;
+        string apiHost = "";
+        if (provider == WeatherProviderKind.QWeather)
+        {
+            if (!QWeatherWeatherProvider.TryNormalizeApiHost(QWeatherApiHostTextBox.Text.Trim(), out apiHost))
+            {
+                MessageBox.Show("请输入有效的和风天气 API Host，例如 xxxx.qweatherapi.com", "提示",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(QWeatherDeveloperIdTextBox.Text)
+                || string.IsNullOrWhiteSpace(QWeatherProjectIdTextBox.Text)
+                || string.IsNullOrWhiteSpace(QWeatherKeyIdTextBox.Text)
+                || string.IsNullOrWhiteSpace(QWeatherPrivateKeyTextBox.Text))
+            {
+                MessageBox.Show("请先填写和风天气的开发者 ID、项目 ID、凭据 ID 和私钥", "提示",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            if (!QWeatherJwt.TryValidatePrivateKey(QWeatherPrivateKeyTextBox.Text.Trim(), out string keyError))
+            {
+                MessageBox.Show($"无法解析私钥：{keyError}", "提示",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+        }
+
+        WeatherProviderOptions options = new(
+            provider,
+            WeatherApiUrlTextBox.Text.Trim(),
+            apiHost,
+            QWeatherDeveloperIdTextBox.Text.Trim(),
+            QWeatherProjectIdTextBox.Text.Trim(),
+            QWeatherKeyIdTextBox.Text.Trim(),
+            QWeatherPrivateKeyTextBox.Text.Trim());
+
+        CancelWeatherSearch();
+        CancellationTokenSource searchCts = new();
+        CancellationToken token = searchCts.Token;
+        _weatherSearchCts = searchCts;
+
+        _weatherSearchCandidates.Clear();
+        WeatherSearchResultList.ItemsSource = null;
+        WeatherLocationSearchPanel.Visibility = Visibility.Visible;
+        WeatherSearchStatusText.Text = "搜索中...";
+        WeatherSearchButton.IsEnabled = false;
+        WeatherSearchButton.Content = "搜索中...";
+
+        try
+        {
+            IReadOnlyList<WeatherLocationCandidate> candidates =
+                await WeatherLocationSearchService.SearchAsync(query, options, token);
+            if (token.IsCancellationRequested)
+                return;
+
+            _weatherSearchCandidates.AddRange(candidates);
+            WeatherSearchResultList.ItemsSource = _weatherSearchCandidates.ToList();
+            WeatherSearchStatusText.Text = candidates.Count == 0
+                ? "未找到匹配位置，请尝试更完整的名称（例如 惠州市惠阳区）"
+                : candidates.Count == 1
+                    ? "找到 1 个候选，如不是你要的位置请尝试更完整的名称；点击候选项添加位置"
+                    : $"找到 {candidates.Count} 个候选，点击候选项添加位置";
+        }
+        catch (OperationCanceledException)
+        {
+            // 切换数据源或关闭窗口时取消旧请求，不显示错误。
+        }
+        catch (Exception ex)
+        {
+            if (!token.IsCancellationRequested)
+            {
+                WeatherSearchStatusText.Text = "搜索失败";
+                MessageBox.Show($"搜索位置失败：{ex.Message}", "提示",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_weatherSearchCts, searchCts))
+            {
+                _weatherSearchCts = null;
+                WeatherSearchButton.IsEnabled = true;
+                WeatherSearchButton.Content = "搜索位置";
+            }
+
+            searchCts.Dispose();
+        }
+    }
+
+    private void OnAddWeatherCandidate(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || button.Tag is not WeatherLocationCandidate candidate)
+            return;
 
         _weatherLocations.Add(new WeatherLocationItem
         {
             Index = _weatherLocations.Count,
-            City = city
+            Name = candidate.Name,
+            Region = candidate.Region,
+            Latitude = candidate.Latitude,
+            Longitude = candidate.Longitude
         });
         NewWeatherCityTextBox.Text = "";
+        ClearWeatherSearchResults();
         RefreshWeatherLocationList();
+    }
+
+    private void CancelWeatherSearch()
+    {
+        if (_weatherSearchCts == null)
+            return;
+
+        try
+        {
+            _weatherSearchCts.Cancel();
+        }
+        finally
+        {
+            _weatherSearchCts.Dispose();
+            _weatherSearchCts = null;
+        }
+    }
+
+    private void ClearWeatherSearchResults()
+    {
+        CancelWeatherSearch();
+        _weatherSearchCandidates.Clear();
+        if (WeatherSearchResultList != null)
+            WeatherSearchResultList.ItemsSource = null;
+        if (WeatherLocationSearchPanel != null)
+            WeatherLocationSearchPanel.Visibility = Visibility.Collapsed;
+        if (WeatherSearchButton != null)
+        {
+            WeatherSearchButton.IsEnabled = true;
+            WeatherSearchButton.Content = "搜索位置";
+        }
     }
 
     private void OnRemoveWeatherLocation(object sender, RoutedEventArgs e)
@@ -1410,7 +1645,7 @@ public partial class SettingsWindow : Window
         _weatherLocations.Remove(item);
         if (_weatherLocations.Count == 0)
         {
-            _weatherLocations.Add(new WeatherLocationItem { Index = 0, City = "" });
+            _weatherLocations.Add(new WeatherLocationItem { Index = 0, Name = "" });
         }
 
         NormalizeWeatherLocationIndices();
@@ -1601,6 +1836,7 @@ public partial class SettingsWindow : Window
 
         // #2 字体大小
         _settings.FontSizeOffset = (int)FontSizeSlider.Value;
+        _settings.PopupLargePanel = PopupLargePanelToggle.IsChecked == true;
         _settings.PopupAnimationEnabled = PopupAnimationToggle.IsChecked == true;
         _settings.PopupOpenAnimationMilliseconds = popupOpenMilliseconds;
         _settings.PopupCloseAnimationMilliseconds = popupCloseMilliseconds;
@@ -1642,7 +1878,13 @@ public partial class SettingsWindow : Window
         _settings.QWeatherPrivateKey = qweatherPrivateKey;
         _settings.WeatherRefreshMinutes = WeatherRefreshValues[WeatherRefreshCombo.SelectedIndex];
         _settings.WeatherLocations = _weatherLocations
-            .Select(location => location.City.Trim())
+            .Select(location => new WeatherLocation
+            {
+                Name = (location.Name ?? "").Trim(),
+                Region = (location.Region ?? "").Trim(),
+                Latitude = location.Latitude,
+                Longitude = location.Longitude
+            })
             .ToList();
 
         _settings.ShowHistoryToday = ShowHistoryTodayCheckBox.IsChecked == true;
@@ -1692,6 +1934,8 @@ public partial class SettingsWindow : Window
         _settings.TaskbarClockMonitorModes = new(_clockMonitorFormats, StringComparer.OrdinalIgnoreCase);
         if (validClockFormat)
             _settings.TaskbarClockFormat = ClockFormatBox.Text;
+        _settings.TaskbarClockTextColor = GetSelectedClockTextColor();
+        _settings.TaskbarClockFontSize = (int)Math.Round(ClockFontSizeSlider.Value);
 
         // 托盘跑者
         if (_selectedRunnerCard != null)
@@ -1729,6 +1973,7 @@ public partial class SettingsWindow : Window
 
         ThemeComboBox.SelectedIndex = (int)defaults.ThemeMode;
         FontSizeSlider.Value = defaults.FontSizeOffset;
+        PopupLargePanelToggle.IsChecked = defaults.PopupLargePanel;
         PopupAnimationToggle.IsChecked = defaults.PopupAnimationEnabled;
         PopupOpenDurationBox.Text = defaults.PopupOpenAnimationMilliseconds.ToString();
         PopupCloseDurationBox.Text = defaults.PopupCloseAnimationMilliseconds.ToString();
@@ -1749,14 +1994,19 @@ public partial class SettingsWindow : Window
         _weatherLocations.Clear();
         for (int i = 0; i < defaults.WeatherLocations.Count; i++)
         {
+            WeatherLocation location = defaults.WeatherLocations[i];
             _weatherLocations.Add(new WeatherLocationItem
             {
                 Index = i,
-                City = defaults.WeatherLocations[i]
+                Name = location.Name ?? "",
+                Region = location.Region ?? "",
+                Latitude = location.Latitude,
+                Longitude = location.Longitude
             });
         }
         RefreshWeatherLocationList();
         NewWeatherCityTextBox.Text = "";
+        ClearWeatherSearchResults();
         WeatherProviderCombo.SelectedIndex =
             defaults.WeatherProvider == WeatherProviderKind.QWeather ? 1 : 0;
         WeatherApiUrlTextBox.Text = defaults.WeatherApiUrl;
@@ -1784,6 +2034,15 @@ public partial class SettingsWindow : Window
         TaskbarClockTakeoverCheckBox.IsChecked = defaults.TaskbarClockTakeover;
         ClockDisplayModeCombo.SelectedIndex = (int)defaults.TaskbarClockDisplayMode;
         LoadClockMonitors(defaults);
+        int defaultClockColorIndex = Array.FindIndex(ClockTextColorValues,
+            color => string.Equals(color, defaults.TaskbarClockTextColor, StringComparison.OrdinalIgnoreCase));
+        ClockTextColorCombo.SelectedIndex = defaultClockColorIndex >= 0 ? defaultClockColorIndex : 0;
+        UpdateClockTextColorPreview();
+        ClockFontSizeSlider.Value = Math.Clamp(
+            defaults.TaskbarClockFontSize,
+            MinClockFontSize,
+            MaxClockFontSize);
+        UpdateClockFontSizeLabel();
         ClockFormatBox.Text = defaults.TaskbarClockFormat ?? TaskbarClockTextComposer.DefaultFormat;
         UpdateTaskbarClockStylePanelState();
         SelectRunnerCardByName(defaults.RunnerName);
@@ -1933,6 +2192,7 @@ public partial class SettingsWindow : Window
     /// </summary>
     protected override void OnClosed(EventArgs e)
     {
+        CancelWeatherSearch();
         _clockPreviewTimer.Stop();
         StopRunnerPreview();
         base.OnClosed(e);

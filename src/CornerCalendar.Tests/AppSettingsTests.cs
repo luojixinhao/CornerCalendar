@@ -121,6 +121,57 @@ public class AppSettingsTests
     }
 
     [Fact]
+    public void 旧版字符串天气位置可兼容加载()
+    {
+        AppSettings settings = JsonSerializer.Deserialize<AppSettings>(
+            """{"WeatherLocations":["北京",""]}""", JsonOptions)!;
+
+        Assert.Equal(2, settings.WeatherLocations.Count);
+        Assert.Equal("北京", settings.WeatherLocations[0].Name);
+        Assert.False(settings.WeatherLocations[0].HasCoordinates);
+        Assert.True(settings.WeatherLocations[1].IsAutomatic);
+    }
+
+    [Fact]
+    public void 带坐标的天气位置可保存并恢复()
+    {
+        AppSettings settings = new()
+        {
+            WeatherLocations = new List<WeatherLocation>
+            {
+                new()
+                {
+                    Name = "淡水",
+                    Region = "中国 · 广东 · 惠州市 · 惠阳区",
+                    Latitude = 22.7984,
+                    Longitude = 114.46716
+                }
+            }
+        };
+        string json = JsonSerializer.Serialize(settings, JsonOptions);
+        AppSettings restored = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions)!;
+
+        WeatherLocation location = Assert.Single(restored.WeatherLocations);
+        Assert.Equal("淡水", location.Name);
+        Assert.Equal("中国 · 广东 · 惠州市 · 惠阳区", location.Region);
+        Assert.Equal(22.7984, location.Latitude);
+        Assert.Equal(114.46716, location.Longitude);
+        Assert.True(location.HasCoordinates);
+        Assert.False(location.IsAutomatic);
+    }
+
+    [Fact]
+    public void 出厂配置默认天气位置仍为三座城市()
+    {
+        AppSettings settings = AppSettings.CreateDefaults();
+
+        Assert.Equal(
+            new[] { "北京", "大连", "成都" },
+            settings.WeatherLocations.Select(location => location.Name));
+        Assert.All(settings.WeatherLocations, location => Assert.False(location.HasCoordinates));
+    }
+
+    [Fact]
     public void 森日程功能显示状态可序列化()
     {
         AppSettings settings = AppSettings.CreateDefaults();

@@ -42,7 +42,7 @@ internal sealed class QWeatherWeatherProvider : IWeatherProvider
 
     private string _cacheIdentity = "qweather://invalid";
 
-    public Task<WeatherInfo?> GetWeatherAsync(string? cityName, CancellationToken cancellationToken)
+    public Task<WeatherInfo?> GetWeatherAsync(WeatherLocation location, CancellationToken cancellationToken)
     {
         if (_configurationError != null || _host == null)
         {
@@ -50,7 +50,7 @@ internal sealed class QWeatherWeatherProvider : IWeatherProvider
             return Task.FromResult<WeatherInfo?>(null);
         }
 
-        return GetWeatherCoreAsync(cityName, cancellationToken);
+        return GetWeatherCoreAsync(location, cancellationToken);
     }
 
     /// <summary>
@@ -80,7 +80,7 @@ internal sealed class QWeatherWeatherProvider : IWeatherProvider
     }
 
     private async Task<WeatherInfo?> GetWeatherCoreAsync(
-        string? cityName,
+        WeatherLocation location,
         CancellationToken cancellationToken)
     {
         string baseUrl = $"https://{_host}";
@@ -90,19 +90,25 @@ internal sealed class QWeatherWeatherProvider : IWeatherProvider
         double longitude;
         string city;
 
-        if (string.IsNullOrWhiteSpace(cityName))
+        if (location.IsAutomatic)
         {
-            IpLocation? location = await IpGeolocationService.LocateAsync(cancellationToken);
-            if (location is not IpLocation valid)
+            IpLocation? ipLocation = await IpGeolocationService.LocateAsync(cancellationToken);
+            if (ipLocation is not IpLocation valid)
                 return null;
 
             (latitude, longitude, city) = (valid.Latitude, valid.Longitude, valid.City);
             city = string.IsNullOrWhiteSpace(city) ? "当前位置" : city;
         }
+        else if (location.HasCoordinates)
+        {
+            latitude = location.Latitude!.Value;
+            longitude = location.Longitude!.Value;
+            city = location.Name.Trim();
+        }
         else
         {
             (double resolvedLatitude, double resolvedLongitude, string resolvedCity) =
-                await LookupCityAsync(baseUrl, cityName.Trim(), token, cancellationToken);
+                await LookupCityAsync(baseUrl, location.Name.Trim(), token, cancellationToken);
             if (double.IsNaN(resolvedLatitude) || double.IsNaN(resolvedLongitude))
                 return null;
 

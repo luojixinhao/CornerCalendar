@@ -18,6 +18,39 @@
         <Style TargetType="Button" BasedOn="{StaticResource RoundedButtonStyle}" />
         <Style TargetType="Slider" BasedOn="{StaticResource RoundedSliderStyle}" />
         <Style TargetType="ScrollBar" BasedOn="{StaticResource SettingsScrollBarStyle}" />
+        <Style x:Key="WeatherCandidateButtonStyle" TargetType="Button" BasedOn="{StaticResource RoundedButtonStyle}">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Padding" Value="10,8" />
+            <Setter Property="Margin" Value="0,0,0,6" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chrome"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Stretch"
+                                              VerticalAlignment="Center"
+                                              RecognizesAccessKey="True" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Opacity" Value="0.8" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Chrome" Property="Opacity" Value="0.6" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <DataTemplate x:Key="HolidayFilterBriefItemTemplate">
             <Grid Margin="0,0,0,14">
                 <Grid.ColumnDefinitions>
@@ -276,7 +309,17 @@
                         </Grid>
                         <TextBlock x:Name="FontSizeLabel" Text="标准"
                                    FontSize="{DynamicResource FontSizeSecondary}" Foreground="{DynamicResource TextSecondaryBrush}"
-                                   Margin="0,0,0,24" />
+                                   Margin="0,0,0,10" />
+
+                        <ToggleButton x:Name="PopupLargePanelToggle" Content="大号主面板"
+                                      Style="{StaticResource SwitchStyle}"
+                                      FontSize="{DynamicResource FontSizeItemTitle}" FontWeight="SemiBold"
+                                      Foreground="{DynamicResource TextPrimaryBrush}"
+                                      Margin="0,0,0,6" />
+                        <TextBlock Text="整体按当前比例放大日历主面板，保持现有布局比例。"
+                                   FontSize="{DynamicResource FontSizeSecondary}"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   TextWrapping="Wrap" Margin="0,0,0,24" />
 
                         <Grid Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Text="近期事件显示范围" FontSize="{DynamicResource FontSizeItemTitle}" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextPrimaryBrush}"  VerticalAlignment="Center" /><ComboBox Grid.Column="1" Width="160" x:Name="UpcomingDaysCombo" Padding="8,6"
@@ -346,6 +389,54 @@
                             <TextBlock Text="新增屏幕默认使用自定义格式。" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextSecondaryBrush}"
                                        FontSize="{DynamicResource FontSizeSecondary}" Margin="0,0,0,10" />
+                            <TextBlock FontSize="{DynamicResource FontSizeItemTitle}" FontWeight="SemiBold" Text="时钟文字颜色" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,6" />
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ComboBox Grid.Column="0" x:Name="ClockTextColorCombo" Width="220" HorizontalAlignment="Left"
+                                          SelectionChanged="ClockTextColorCombo_SelectionChanged">
+                                    <ComboBoxItem Content="跟随系统（默认）" />
+                                    <ComboBoxItem Content="白色" />
+                                    <ComboBoxItem Content="浅灰" />
+                                    <ComboBoxItem Content="黑色" />
+                                    <ComboBoxItem Content="红色" />
+                                    <ComboBoxItem Content="橙色" />
+                                    <ComboBoxItem Content="黄色" />
+                                    <ComboBoxItem Content="绿色" />
+                                    <ComboBoxItem Content="青色" />
+                                    <ComboBoxItem Content="蓝色" />
+                                    <ComboBoxItem Content="紫色" />
+                                    <ComboBoxItem Content="粉色" />
+                                </ComboBox>
+                                <Border Grid.Column="1" x:Name="ClockTextColorSwatch" Width="28" Height="28"
+                                        VerticalAlignment="Center"
+                                        CornerRadius="4" BorderBrush="{DynamicResource SeparatorBrush}" BorderThickness="1"
+                                        Margin="8,0,0,0" Visibility="Collapsed" />
+                            </Grid>
+                            <TextBlock FontSize="{DynamicResource FontSizeItemTitle}" FontWeight="SemiBold" Text="时钟字号" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,6" />
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="48" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="A" FontSize="{DynamicResource FontSizeSecondary}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <Slider Grid.Column="1" x:Name="ClockFontSizeSlider" Minimum="8" Maximum="24" Value="12"
+                                        TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                        ValueChanged="ClockFontSizeSlider_ValueChanged" />
+                                <TextBlock Grid.Column="2" Text="A" FontSize="{DynamicResource FontSizePreviewLarge}" FontWeight="Bold"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                <TextBlock Grid.Column="3" x:Name="ClockFontSizeLabel" Text="12" TextAlignment="Right"
+                                           FontSize="{DynamicResource FontSizeSecondary}" Foreground="{DynamicResource TextSecondaryBrush}"
+                                           VerticalAlignment="Center" />
+                            </Grid>
+                            <TextBlock Text="跟随系统时使用任务栏默认文字颜色；颜色与字号仅对自定义时间的屏幕生效。"
+                                       FontSize="{DynamicResource FontSizeSecondary}" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,12" />
                             <TextBlock FontSize="{DynamicResource FontSizeItemTitle}" FontWeight="SemiBold" Text="时钟格式" Foreground="{DynamicResource TextPrimaryBrush}" />
                             <TextBox x:Name="ClockFormatBox" AcceptsReturn="True" MinLines="2" MaxLines="8"
                                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
@@ -931,7 +1022,7 @@
 
                         <TextBlock Text="天气位置" FontSize="{DynamicResource FontSizeItemTitle}" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,8" />
-                        <TextBlock Text="每行一个位置；城市留空时使用当前公网 IP 自动定位。主窗口可在多个位置之间切换。"
+                        <TextBlock Text="输入名称搜索并选择具体位置；留空表示使用当前公网 IP 自动定位。主窗口可在多个位置之间切换。"
                                    FontSize="{DynamicResource FontSizeSecondary}"
                                    Foreground="{DynamicResource TextSecondaryBrush}"
                                    TextWrapping="Wrap" Margin="0,0,0,12" />
@@ -941,8 +1032,12 @@
                         <ComboBox x:Name="WeatherRefreshCombo"
                                   Margin="0,0,0,24"
                                   Padding="8,6"
-                                  SelectedIndex="2"
+                                  SelectedIndex="6"
                                   HorizontalAlignment="Left">
+                            <ComboBoxItem Content="1 分钟" />
+                            <ComboBoxItem Content="5 分钟" />
+                            <ComboBoxItem Content="10 分钟" />
+                            <ComboBoxItem Content="20 分钟" />
                             <ComboBoxItem Content="30 分钟" />
                             <ComboBoxItem Content="60 分钟" />
                             <ComboBoxItem Content="120 分钟" />
@@ -955,9 +1050,9 @@
                                     <Grid Margin="0,0,0,8"
                                           AllowDrop="True"
                                           DragOver="OnWeatherLocationDragOver"
-                                          Drop="OnWeatherLocationDrop">
+                                          Drop="OnWeatherLocationDrop"
+                                          ToolTip="{Binding CoordinateText}">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
@@ -975,15 +1070,18 @@
                                                        HorizontalAlignment="Center"
                                                        VerticalAlignment="Center" />
                                         </Border>
-                                        <TextBlock Grid.Column="1" Text="位置"
-                                                   FontSize="{DynamicResource FontSizeSecondary}"
-                                                   Foreground="{DynamicResource TextSecondaryBrush}"
-                                                   VerticalAlignment="Center" Margin="0,0,8,0" />
-                                        <TextBox Grid.Column="2"
-                                                 Text="{Binding City, UpdateSourceTrigger=PropertyChanged}"
-                                                 Padding="8,6"
-                                                 ToolTip="留空表示自动 IP 定位" />
-                                        <Button Style="{StaticResource IconButtonStyle}" Grid.Column="3"
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding DisplayName}"
+                                                       FontSize="{DynamicResource FontSizeBody}"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                                       TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding Region}"
+                                                       Visibility="{Binding RegionVisibility}"
+                                                       FontSize="{DynamicResource FontSizeSecondary}"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                                       TextWrapping="Wrap" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                        <Button Style="{StaticResource IconButtonStyle}" Grid.Column="2"
                                                 FontSize="{DynamicResource FontSizeSecondary}"
                                                 Padding="0" Margin="6,0,0,0"
                                                  BorderThickness="0"
@@ -994,25 +1092,59 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
 
-                        <Grid Margin="0,0,0,24">
+                        <Grid Margin="0,0,0,12">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBox Grid.Column="0" x:Name="NewWeatherCityTextBox"
-                                     Padding="8,6" ToolTip="输入城市名称，例如北京、上海" />
-                            <Button Grid.Column="1" Content="添加位置"
+                                     Padding="8,6" ToolTip="输入城市或区县名称，例如 北京、淡水、惠阳" />
+                            <Button Grid.Column="1" x:Name="WeatherSearchButton" Content="搜索位置"
                                     Padding="12,6" Margin="6,0,0,0"
                                     Background="{DynamicResource TodayAccentBrush}"
                                     Foreground="{DynamicResource TextOnAccentBrush}" BorderThickness="0"
                                     FontWeight="SemiBold" Cursor="Hand"
-                                    Click="OnAddWeatherLocation" />
+                                    Click="OnSearchWeatherLocation" />
                         </Grid>
+
+                        <Border x:Name="WeatherLocationSearchPanel"
+                                Visibility="Collapsed"
+                                Background="{DynamicResource HoverBrush}"
+                                BorderBrush="{DynamicResource SeparatorBrush}"
+                                BorderThickness="1" CornerRadius="6" Padding="12,10"
+                                Margin="0,0,0,16">
+                            <StackPanel>
+                                <TextBlock x:Name="WeatherSearchStatusText"
+                                           FontSize="{DynamicResource FontSizeSecondary}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           TextWrapping="Wrap" Margin="0,0,0,8" />
+                                <ItemsControl x:Name="WeatherSearchResultList">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Style="{StaticResource WeatherCandidateButtonStyle}"
+                                                    Tag="{Binding}"
+                                                    Click="OnAddWeatherCandidate">
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Name}"
+                                                               FontSize="{DynamicResource FontSizeBody}"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                    <TextBlock Text="{Binding Region}"
+                                                               FontSize="{DynamicResource FontSizeSecondary}"
+                                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                                               TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                </StackPanel>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
 
                         <Border Background="{DynamicResource HoverBrush}"
                                 BorderBrush="{DynamicResource SeparatorBrush}"
                                 BorderThickness="1" CornerRadius="6" Padding="12,10">
-                            <TextBlock Text="天气数据来自所选数据源；自动定位使用公网 IP，城市名称通过地理编码转换为坐标。和风天气需要在控制台创建项目与 JWT 凭据。"
+                            <TextBlock Text="天气数据来自所选数据源；自动定位使用公网 IP。搜索位置会列出候选行政区，选中后保存坐标并直接按坐标获取天气。和风天气需要在控制台创建项目与 JWT 凭据。"
                                        FontSize="{DynamicResource FontSizeSecondary}"
                                        Foreground="{DynamicResource TextSecondaryBrush}"
                                        TextWrapping="Wrap" />
@@ -1178,7 +1310,7 @@
                         <TextBlock Text="开源库"
                                    FontSize="{DynamicResource FontSizeItemTitle}" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,8" />
-                        <TextBlock Text="CommunityToolkit.Mvvm 8.3.0&#10;Hardcodet.NotifyIcon.Wpf 2.0.1&#10;Microsoft.Toolkit.Uwp.Notifications 7.1.3&#10;Ical.Net 4.3.1&#10;lunar-csharp 1.6.8&#10;YamlDotNet 18.1.0"
+                        <TextBlock Text="CommunityToolkit.Mvvm 8.3.0&#10;Hardcodet.NotifyIcon.Wpf 2.0.1&#10;Microsoft.Toolkit.Uwp.Notifications 7.1.3&#10;Ical.Net 4.3.1&#10;lunar-csharp 1.6.8&#10;YamlDotNet 18.1.2"
                                    FontSize="{DynamicResource FontSizeBody}"
                                    Foreground="{DynamicResource TextSecondaryBrush}"
                                    TextWrapping="Wrap"

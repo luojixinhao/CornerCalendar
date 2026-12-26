@@ -370,7 +370,9 @@ public partial class App : Application
     private static int GetWeatherRefreshMinutes()
     {
         int value = AppSettings.Current.WeatherRefreshMinutes;
-        return value is 30 or 60 or 120 or 240 ? value : 120;
+        return WeatherService.IsSupportedRefreshMinutes(value)
+            ? value
+            : WeatherService.DefaultWeatherRefreshMinutes;
     }
 
     private void StartSenOnlineRefresh()
@@ -417,9 +419,9 @@ public partial class App : Application
         try
         {
             AppSettings settings = AppSettings.Current;
-            string[] locations = settings.WeatherLocations?.Count > 0
+            WeatherLocation[] locations = settings.WeatherLocations?.Count > 0
                 ? settings.WeatherLocations.ToArray()
-                : new[] { string.Empty };
+                : new[] { new WeatherLocation() };
             await WeatherService.RefreshAllAsync(
                 locations,
                 WeatherProviderOptions.FromSettings(settings),

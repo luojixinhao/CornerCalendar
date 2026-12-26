@@ -21,25 +21,31 @@ internal sealed class OpenMeteoWeatherProvider : IWeatherProvider
     public string CacheIdentity => _baseUrl;
 
     public async Task<WeatherInfo?> GetWeatherAsync(
-        string? cityName,
+        WeatherLocation location,
         CancellationToken cancellationToken)
     {
         double latitude;
         double longitude;
         string city;
 
-        if (string.IsNullOrWhiteSpace(cityName))
+        if (location.IsAutomatic)
         {
-            IpLocation? location = await IpGeolocationService.LocateAsync(cancellationToken);
-            if (location is not IpLocation valid)
+            IpLocation? ipLocation = await IpGeolocationService.LocateAsync(cancellationToken);
+            if (ipLocation is not IpLocation valid)
                 return null;
 
             (latitude, longitude, city) = (valid.Latitude, valid.Longitude, valid.City);
             city = string.IsNullOrWhiteSpace(city) ? "当前位置" : city;
         }
+        else if (location.HasCoordinates)
+        {
+            latitude = location.Latitude!.Value;
+            longitude = location.Longitude!.Value;
+            city = location.Name.Trim();
+        }
         else
         {
-            city = cityName.Trim();
+            city = location.Name.Trim();
             (latitude, longitude) = await GeocodeAsync(city, cancellationToken);
             if (double.IsNaN(latitude) || double.IsNaN(longitude))
                 return null;

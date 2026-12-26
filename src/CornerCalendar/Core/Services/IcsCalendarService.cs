@@ -494,7 +494,7 @@ public class IcsCalendarService : ICalendarService, IDisposable
         return result;
     }
 
-    private static bool TitlesIndicateSameEvent(string a, string b)
+    internal static bool TitlesIndicateSameEvent(string a, string b)
     {
         // 过短的标题包含关系匹配面过大（如单字），不视为同一事件
         string comparableA = NormalizeComparableTitle(a);

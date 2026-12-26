@@ -73,6 +73,12 @@ public partial class EventDetailWindow : Window
         NoHistoryText.Visibility = Visibility.Collapsed;
         HistoryErrorText.Visibility = Visibility.Collapsed;
         HistorySeparator.Visibility = showHistory ? Visibility.Visible : Visibility.Collapsed;
+        HistoryDivider.Visibility = showHistory ? Visibility.Visible : Visibility.Collapsed;
+        HistoryDividerRow.Height = showHistory ? GridLength.Auto : new GridLength(0);
+        HistoryHeaderRow.Height = showHistory ? GridLength.Auto : new GridLength(0);
+        HistoryListRow.Height = showHistory
+            ? new GridLength(1, GridUnitType.Star)
+            : new GridLength(0);
 
         double mainHeight = mainPanel.ActualHeight > 0
             ? mainPanel.ActualHeight
@@ -296,7 +302,7 @@ public partial class EventDetailWindow : Window
         {
             Text = GetHistoryText(item),
             FontSize = (double)(Application.Current.TryFindResource("FontSizeBody") ?? 12d),
-            Foreground = Application.Current.TryFindResource("TextPrimaryBrush") as System.Windows.Media.Brush,
+            Foreground = Application.Current.TryFindResource("TextSecondaryBrush") as System.Windows.Media.Brush,
             TextWrapping = TextWrapping.Wrap,
             TextTrimming = TextTrimming.CharacterEllipsis,
             MaxHeight = 36

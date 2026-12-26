@@ -21,7 +21,7 @@ CornerCalendar 是 Windows 10/11 上的任务栏日历工具。应用常驻系�
 | Open-Meteo / 和风天气 / 公网 IP 定位服务 | 天气与城市定位 |
 | BouncyCastle.Cryptography 2.3.1 | 和风天气 JWT 的 Ed25519 签名 |
 | lunar-csharp 1.6.8 | 黄历宜忌 |
-| YamlDotNet 18.1.0 | SEN 在线排期清单 |
+| YamlDotNet 18.1.2 | SEN 在线排期清单 |
 | RunCat365（Apache-2.0）/ RunnerGallery | 跑者动画参考实现与资源来源 |
 
 依赖版本以 `CornerCalendar.csproj` 为准。应用日志使用 `ErrorLog` 等现有帮助类。
@@ -100,7 +100,7 @@ dotnet test src\CornerCalendar.sln -c Release --no-build
 | 构建或发布脚本 | PowerShell 语法检查、修改路径的实际执行及退出码；涉及产物时检查产物 |
 | 原生时钟、共享内存或注入生命周期 | 原生与托管构建、完整测试，以及下面的任务栏实机检查 |
 
-任务栏实机检查覆盖全部自定义、逐屏混合及全部系统时间；逐屏检查自定义、系统与隐藏之间的保存切换。自定义按模板显示一至八行（含任务栏竖排时的多行格式）；系统时间遵循 Windows 设置；隐藏屏幕不再触发本应用的时钟点击接管。对可见且开启点击接管的时钟，检查日历在同一屏幕展开和收起。关闭文字接管或退出后恢复原生文字、绑定、可见性及 Win10 原宽度，确认 DLL 卸载、文件可独占访问，且通知中心、控制中心不受影响。
+任务栏实机检查覆盖全部自定义、逐屏混合及全部系统时间；逐屏检查自定义、系统与隐藏之间的保存切换。自定义按模板显示一至八行（含任务栏竖排时的多行格式）；系统时间遵循 Windows 设置；隐藏屏幕不再触发本应用的时钟点击接管。对可见且开启点击接管的时钟，检查日历在同一屏幕展开和收起。关闭文字接管或退出后恢复原生文字、前景色、字号、绑定、可见性及 Win10 原宽度，确认 DLL 卸载、文件可独占访问，且通知中心、控制中心不受影响。
 
 涉及托盘或窗口行为时，检查跑者动画、主面板与受影响的窗口。小改动不默认重发两种制品；只有用户要求交付制品，或发布链路本身需要验证时才生成。修改后不再有新增风险时，不重复完整回归或同一组实机检查。
 
@@ -122,8 +122,9 @@ dotnet test src\CornerCalendar.sln -c Release --no-build
 - `SettingsWindow` 使用左侧分类导航。任务栏时间入口位于“常规”。
 - 点击日期格由 `MonthCalendar.DateClicked` 通知主面板，`EventDetailWindow` 显示当天详情，不恢复悬浮自动打开详情的行为。
 - 颜色与字号优先使用 `Themes/Light.xaml`、`Dark.xaml` 和 `FontSizes.xaml` 资源键。
+- `PopupLargePanel` 默认关闭；开启时 `PopupWindow` 的根缩放与窗口宽度同步放大，保持当前布局比例，不放大详情窗口或天气预报窗口。
 - 跑者帧位于 `Resources/Runners`，帧速随 CPU 负载变化。不要把任务栏时间逻辑与跑者动画绑定。
-- 天气通过 `WeatherProviderFactory` 选择 Open-Meteo 或和风天气，继续使用现有缓存和后台刷新；间隔可选 30、60、120、240 分钟，默认 120 分钟。和风天气的 API Host 与 JWT 凭据使用现有设置和认证服务，不输出私钥到日志或提交真实凭据。
+- 天气通过 `WeatherProviderFactory` 选择 Open-Meteo 或和风天气，继续使用现有缓存和后台刷新；间隔可选 1、5、10、20、30、60、120、240 分钟，默认 120 分钟。和风天气的 API Host 与 JWT 凭据使用现有设置和认证服务，不输出私钥到日志或提交真实凭据。
 
 ## 任务栏时间
 
@@ -134,18 +135,18 @@ dotnet test src\CornerCalendar.sln -c Release --no-build
 - `DisplayMonitorHelper` 读取显示器、主屏标记及实际像素分辨率。列表编号只显示 1、2、3 等数字，名称后用括号显示分辨率；不把 DPI 缩放后的逻辑尺寸当成实际分辨率。
 - `TaskbarClockFormat` 由 `TaskbarClockTextComposer` 同时用于预览和运行时。支持前后及连续空格、实际换行或字面量 `\n`，最多八行，第一行不能为空，每行展开后最多 127 个 UTF-16 字符。Windows 11 时间块可换行而日期块仅单行：两行及以内沿用时间/日期分块，三行及以上整体写入时间块并留空日期块。
 - 格式符区分大小写：`yyyy/yy` 年、`mm/m` 月、`dd/d` 日、`HH/H` 时、`ff/f` 分、`ss/s` 秒、`ddd/dddd` 星期、`nn` 生肖年、`M` 农历月、`D` 农历日。变量以完整参考区展示，手动输入，不恢复插入变量下拉框或旧的显示秒、日期、星期等独立格式开关。
-- 不恢复任务栏字号设置控件。系统时间的格式与秒数由 Windows 控制；自定义时间按秒刷新，不改写系统“显示秒”注册表设置。
+- `TaskbarClockFontSize` 控制任务栏时钟字号（8–24 DIP，默认 12）；`TaskbarClockTextColor` 保存 `#RRGGBB`（空字符串表示跟随系统）。颜色与字号仅在自定义时间生效：Windows 11 直写原生 TextBlock 前景色与字号，Windows 10 自绘使用共享内存 `textColor` 与 `fontSize`；Windows 11 符号不可用回退整分格式化钩子时保持系统颜色与字号。系统时间的格式与秒数由 Windows 控制；自定义时间按秒刷新，不改写系统“显示秒”注册表设置。
 
 ### 原生实现与符号缓存
 
 - 不创建任务栏覆盖窗口，不修改系统文件。可以按用户配置隐藏系统原生时钟；保留通知中心与控制中心功能。
 - `ClockTap.dll` 注入任务栏所属 explorer。Windows 11 全部自定义时，符号可解析则优先直写原生时钟 TextBlock（秒级刷新、启动即生效）；仅全部自定义时允许回退整分格式化钩子。符号不可用时直接回退，连续三次未能更新所有任务栏时回退一分钟。切换到逐屏混合后立即取消冷却。定位 `GetTaskbarHost` 必须用完整符号名精确匹配，避免命中 `GetTaskbarHostWithFocus`、`GetTaskbarHostForMonitor` 等同名变体。格式化钩子只替换来自 `SystemTray.dll` 的时钟格式化调用。通过转发入口传入的原始调用地址识别调用模块，不依赖动态跳板上的栈回溯。
-- Windows 11 逐屏混合时，由 `ClockXaml.h` 在任务栏所属 UI 线程更新原生时钟的 TextBlock 或可见性，保存并恢复原有文本、绑定和可见性，不创建额外 XAML 元素。
+- Windows 11 逐屏混合时，由 `ClockXaml.h` 在任务栏所属 UI 线程更新原生时钟的 TextBlock 文本、前景色、字号或可见性，保存并恢复原有文本、前景色、字号、绑定和可见性，不创建额外 XAML 元素。
 - Windows 11 首次需要符号时，从微软公开符号服务器获取与当前 `Taskbar.dll` 匹配的 PDB，缓存在 `%LOCALAPPDATA%\CornerCalendar\symbols\<GUID和Age>\Taskbar.pdb`。宿主 TaskbarSymbolCache 使用 HttpClient 默认代理在后台下载，关闭文字接管或退出时取消。DLL 只读取匹配的缓存，不在卸载线程联网。缓存后可离线使用，Windows 更新后可能需要重新获取。符号解析失败时不要假定直写或逐屏设置已生效。
 - 不硬编码其他 Windows 版本的函数偏移。定位 `GetTaskbarHost` 所属接口时必须按匹配符号限制虚表边界，不跨相邻虚表查找，以免传错 this 并触发 Explorer 的 CFG 检查。
 - Windows 10 子类化 `TrayClockWClass`，按共享内存逐行自绘并根据 DPI 调整宽度与字号，空间不足时压缩行距和字号；竖排任务栏保持原宽度，避免向任务栏外扩展。系统模式恢复原生绘制，隐藏模式隐藏时钟，退出恢复原有可见性和宽度。
 - 宿主每 500 毫秒向 `Local\CornerCalendar.ClockTap` 发布文本和心跳；直写和自绘使用当前时间，仅为格式化钩子在整分前约 0.6 秒另备下一分钟文本。原生侧超过 5 秒无心跳会停止接管。explorer 重启后服务自动重新注入。
-- 旧版本残留的较小共享内存段无法扩容时，宿主每 10 秒重试一次并只记录一次带恢复步骤的错误；Explorer 重启释放旧段后自动重建，重建时会重新写入接管开关、字号、字体和逐屏模式，不需要手动改设置。
+- 旧版本残留的较小共享内存段无法扩容时，宿主每 10 秒重试一次并只记录一次带恢复步骤的错误；Explorer 重启释放旧段后自动重建，重建时会重新写入接管开关、字号、颜色、字体和逐屏模式，不需要手动改设置。
 - `ClockTextShared.h` 与 `ClockTapLayout` 定义同一份序列锁协议，新增字段时同步修改结构、偏移和容量，重新构建两端，避免混用旧 DLL 与新宿主。
 
 ### 点击接管与退出恢复
@@ -153,13 +154,13 @@ dotnet test src\CornerCalendar.sln -c Release --no-build
 - `TaskbarClockTakeover` 控制左键点击接管，出厂默认开启，与文字模式独立。开启后，可见的任务栏时钟在同一显示器切换本应用日历；隐藏屏幕不接管时钟点击。
 - `TaskbarClockHelper` 优先用 UI Automation 定位系统时钟，再回退 `TrayClockWClass`；定位失败时放弃接管，不用几何估算误吞周围区域。自定义模板可能不含标准时间字符串，不能只靠时间正则识别时钟。
 - 时钟区域缓存有效期为 15 秒，后台每 3 秒刷新；显示配置、应用设置或 Windows 用户偏好变化后重新定位。显示配置变化时重新安装点击钩子并刷新逐屏格式。服务每 5 秒检查 Explorer PID，首次注入、设置应用、PID 变化或宿主心跳超时恢复时检查模块，同一进程每 5 分钟复查一次。鼠标钩子回调只做快速判断，避免注入、UI Automation 或等待阻塞回调。
-- 正常退出或关闭文字接管时，撤销 XAML 属性回调、恢复文字和绑定及可见性，或恢复 Win10 窗口过程与原宽度；还原 IAT 钩子，等待活动回调退出后卸载 DLL。禁止固定加载整个 DLL，导致退出后文件仍被占用。
+- 正常退出或关闭文字接管时，撤销 XAML 属性回调、恢复文字、前景色、字号、绑定及可见性，或恢复 Win10 窗口过程与原宽度；还原 IAT 钩子，等待活动回调退出后卸载 DLL。禁止固定加载整个 DLL，导致退出后文件仍被占用。
 - 卸载后保留的小型转发入口用于安全转交已读到旧入口的调用，不能把它误认为 DLL 仍被加载。正常退出不需要重启资源管理器，不为日常保存设置自动重启 explorer。
 - `App.OnExit` 还须卸载鼠标钩子、停止跑者动画与 CPU 采样、释放帧图标缓存、停止后台计时器并移除托盘图标。
 
 ## 数据源边界
 
-- 普通日历订阅和内置中国日历继续使用 ICS；`ChinaCalendarService` 读取现有 4 条远程 ICS。不要重新引入 Windows 系统日历数据源，也不要把系统数据伪装成模拟日程。
+- 普通日历订阅和内置中国日历继续使用 ICS；`ChinaCalendarService` 读取现有 5 条远程 ICS（4 条来自 YangH9/ChinaCalendar，1 条来自 china-holidays-extra 公共节日补充）。补充源只保留现有内置源未覆盖的节日，避免重复；不要重新引入 Windows 系统日历数据源，也不要把系统数据伪装成模拟日程。
 - SEN 排期是已有的独立功能，使用 `SenScheduleService`、`SenScheduleParser` 和 `SenScheduleOnlineService`，支持本地排期及 YAML 清单引用的 Markdown 数据。它不属于普通 ICS 订阅，不因上述边界删除或强制改成 ICS。
 - SEN 功能的显示开关由 `SenScheduleFeatureGate` 管理，默认隐藏；设置窗口标题点击 5 次可切换并持久化。修改时保留现有显示门和开关逻辑。
 - 天气使用现有远程提供者与缓存；日期详情历史资料使用现有 `WikimediaHistoryTodayService`。不要为了展示结果新增伪造的节假日、日程或天气数据。

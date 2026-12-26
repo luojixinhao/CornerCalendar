@@ -14,5 +14,5 @@ internal interface IWeatherProvider
     /// </summary>
     string CacheIdentity { get; }
 
-    Task<WeatherInfo?> GetWeatherAsync(string? cityName, CancellationToken cancellationToken);
+    Task<WeatherInfo?> GetWeatherAsync(WeatherLocation location, CancellationToken cancellationToken);
 }

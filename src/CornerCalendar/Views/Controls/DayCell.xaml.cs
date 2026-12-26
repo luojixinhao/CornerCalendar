@@ -1,17 +1,37 @@
+using CornerCalendar.Core.Helpers;
 using CornerCalendar.Core.Models;
 using CornerCalendar.Core.Services;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Shapes;
 
 namespace CornerCalendar.Views.Controls;
 
 public partial class DayCell : UserControl
 {
+    private const double EventDotSize = 4;
+    private const double EventDotMargin = 1;
+    private const double EventDotDimFactor = 0.7;
+    private const double DefaultCalendarInfoBaseFontSize = 8;
+    private const double MinCalendarInfoFontSize = 4;
+
     public DayCell()
     {
         InitializeComponent();
+        SetResourceReference(CalendarInfoBaseFontSizeProperty, "FontSizeCalendarInfo");
+    }
+
+    public static readonly DependencyProperty CalendarInfoBaseFontSizeProperty =
+        DependencyProperty.Register(
+            nameof(CalendarInfoBaseFontSize), typeof(double), typeof(DayCell),
+            new PropertyMetadata(DefaultCalendarInfoBaseFontSize, OnCalendarInfoBaseFontSizeChanged));
+
+    public double CalendarInfoBaseFontSize
+    {
+        get => (double)GetValue(CalendarInfoBaseFontSizeProperty);
+        set => SetValue(CalendarInfoBaseFontSizeProperty, value);
     }
 
     /// <summary>
@@ -88,6 +108,7 @@ public partial class DayCell : UserControl
             : Visibility.Visible;
         cell.CalendarInfoText.SetResourceReference(
             TextBlock.ForegroundProperty, "TodayAccentBrush");
+        UpdateCalendarInfoFont(cell, infoText);
 
         List<string> tooltipLines = new() { day.Date.ToString("yyyy年M月d日") };
         if (!string.IsNullOrEmpty(day.LunarDate))
@@ -104,46 +125,81 @@ public partial class DayCell : UserControl
         AppendSenTooltips(tooltipLines, day);
         cell.ToolTip = string.Join(Environment.NewLine, tooltipLines);
 
-        // 事件指示 - 最多两条胶囊，颜色对应事件本身；同一数据源的多个事件也分别显示。
+        // 事件指示：每个事件一个小圆点，数量与事件一致，颜色压暗避免抢眼。
         List<string> eventColors = day.Events
             .Where(e => e.ShowDayIndicator)
-            .Take(2)
             .Select(e => e.Color)
             .ToList();
+        cell.EventDots.Children.Clear();
         if (eventColors.Count > 0)
         {
-            cell.EventDots.Visibility = Visibility.Visible;
-            System.Windows.Shapes.Shape[] dots = new[] { cell.Dot1, cell.Dot2 };
-            for (int i = 0; i < dots.Length; i++)
+            foreach (string eventColor in eventColors)
             {
-                if (i < eventColors.Count)
-                {
-                    dots[i].Visibility = Visibility.Visible;
-                    try
-                    {
-                        SolidColorBrush brush = new SolidColorBrush(
-                            (Color)ColorConverter.ConvertFromString(eventColors[i]));
-                        brush.Freeze();
-                        dots[i].Fill = brush;
-                    }
-                    catch
-                    {
-                        dots[i].SetResourceReference(
-                            System.Windows.Shapes.Shape.FillProperty, "EventDotBrush");
-                    }
-                }
-                else
-                {
-                    dots[i].Visibility = Visibility.Collapsed;
-                }
+                cell.EventDots.Children.Add(CreateEventDot(eventColor));
             }
+            cell.EventDots.Visibility = Visibility.Visible;
         }
         else
         {
             cell.EventDots.Visibility = Visibility.Collapsed;
-            cell.Dot1.Visibility = Visibility.Collapsed;
-            cell.Dot2.Visibility = Visibility.Collapsed;
         }
+    }
+
+    private static void OnCalendarInfoBaseFontSizeChanged(
+        DependencyObject d,
+        DependencyPropertyChangedEventArgs e)
+    {
+        DayCell cell = (DayCell)d;
+        if (cell.DayData is not null && cell.CalendarInfoText is not null)
+            UpdateCalendarInfoFont(cell, cell.CalendarInfoText.Text);
+    }
+
+    private static void UpdateCalendarInfoFont(DayCell cell, string infoText)
+    {
+        TextBlock textBlock = cell.CalendarInfoText;
+        double baseFontSize = cell.CalendarInfoBaseFontSize;
+        if (double.IsNaN(baseFontSize) || baseFontSize <= 0)
+            baseFontSize = DefaultCalendarInfoBaseFontSize;
+
+        double maxWidth = textBlock.MaxWidth;
+        if (double.IsNaN(maxWidth) || double.IsInfinity(maxWidth) || maxWidth <= 0)
+            maxWidth = cell.Width;
+
+        textBlock.FontSize = AutoFitTextHelper.CalculateFontSize(
+            textBlock,
+            infoText,
+            baseFontSize,
+            maxWidth,
+            MinCalendarInfoFontSize);
+    }
+
+    private static Ellipse CreateEventDot(string colorText)
+    {
+        Ellipse dot = new()
+        {
+            Width = EventDotSize,
+            Height = EventDotSize,
+            Margin = new Thickness(EventDotMargin, 0, EventDotMargin, 0)
+        };
+
+        try
+        {
+            Color color = (Color)ColorConverter.ConvertFromString(colorText);
+            Color dimmed = Color.FromArgb(
+                color.A,
+                (byte)Math.Round(color.R * EventDotDimFactor),
+                (byte)Math.Round(color.G * EventDotDimFactor),
+                (byte)Math.Round(color.B * EventDotDimFactor));
+            SolidColorBrush brush = new SolidColorBrush(dimmed);
+            brush.Freeze();
+            dot.Fill = brush;
+        }
+        catch
+        {
+            dot.SetResourceReference(Shape.FillProperty, "EventDotBrush");
+        }
+
+        return dot;
     }
 
     private static void OnIsSelectedChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)

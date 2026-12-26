@@ -15,24 +15,29 @@ public sealed class ChinaCalendarService : ICalendarService, IChinaCalendarDataP
     public const string FestivalUrl = "https://yangh9.github.io/ChinaCalendar/cal_festival.ics";
     public const string SolarTermUrl = "https://yangh9.github.io/ChinaCalendar/cal_solarTerm.ics";
     public const string LunarUrl = "https://yangh9.github.io/ChinaCalendar/cal_lunar.ics";
+    public const string SupplementalFestivalUrl =
+        "https://wzx-xle.github.io/china-holidays-extra/china-holidays-extra.ics";
 
     public static IReadOnlyList<BuiltInIcsSource> BuiltInSources { get; } =
     [
         new("中国日历-法定节假日", HolidayUrl),
         new("中国日历-节日纪念日", FestivalUrl),
         new("中国日历-二十四节气", SolarTermUrl),
-        new("中国日历-农历", LunarUrl)
+        new("中国日历-农历", LunarUrl),
+        new("中国日历-公共节日补充", SupplementalFestivalUrl)
     ];
 
     private const string HolidayCalendarName = "中国日历-法定节假日";
     private const string FestivalCalendarName = "中国日历-节日纪念日";
     private const string SolarTermCalendarName = "中国日历-二十四节气";
     private const string LunarCalendarName = "中国日历-农历";
+    private const string SupplementalFestivalCalendarName = "中国日历-公共节日补充";
 
     private readonly IcsCalendarService _holiday;
     private readonly IcsCalendarService _festival;
     private readonly IcsCalendarService _solarTerm;
     private readonly IcsCalendarService _lunar;
+    private readonly IcsCalendarService _supplementalFestival;
 
     public ChinaCalendarService(int refreshMinutes = 30)
     {
@@ -40,6 +45,12 @@ public sealed class ChinaCalendarService : ICalendarService, IChinaCalendarDataP
         _festival = new IcsCalendarService(FestivalUrl, refreshMinutes, FestivalCalendarName, "#E74856", compactFixedEvents: true);
         _solarTerm = new IcsCalendarService(SolarTermUrl, refreshMinutes, SolarTermCalendarName, "#107C10", compactFixedEvents: true);
         _lunar = new IcsCalendarService(LunarUrl, refreshMinutes, LunarCalendarName, "#8764B8", compactFixedEvents: true);
+        _supplementalFestival = new IcsCalendarService(
+            SupplementalFestivalUrl,
+            refreshMinutes,
+            SupplementalFestivalCalendarName,
+            "#C239B3",
+            compactFixedEvents: false);
     }
 
     public async Task<List<CalendarEvent>> GetEventsAsync(DateTime start, DateTime end)
@@ -47,12 +58,17 @@ public sealed class ChinaCalendarService : ICalendarService, IChinaCalendarDataP
         Task<List<CalendarEvent>> holidayTask = GetEventsSafelyAsync(_holiday, start, end);
         Task<List<CalendarEvent>> festivalTask = GetEventsSafelyAsync(_festival, start, end);
         Task<List<CalendarEvent>> solarTermTask = GetEventsSafelyAsync(_solarTerm, start, end);
+        Task<List<CalendarEvent>> supplementalTask = GetEventsSafelyAsync(_supplementalFestival, start, end);
 
-        await Task.WhenAll(holidayTask, festivalTask, solarTermTask);
+        await Task.WhenAll(holidayTask, festivalTask, solarTermTask, supplementalTask);
 
-        return CleanAndDeduplicateEvents(holidayTask.Result
+        List<CalendarEvent> baseEvents = CleanAndDeduplicateEvents(holidayTask.Result
             .Concat(festivalTask.Result)
             .Concat(solarTermTask.Result));
+        return baseEvents
+            .Concat(SelectNewSupplementalEvents(baseEvents, supplementalTask.Result))
+            .OrderBy(e => e.StartTime)
+            .ToList();
     }
 
     public async Task<IReadOnlyDictionary<DateTime, ChinaCalendarDayInfo>> GetDayInfoAsync(
@@ -63,14 +79,19 @@ public sealed class ChinaCalendarService : ICalendarService, IChinaCalendarDataP
         Task<List<CalendarEvent>> festivalTask = GetEventsSafelyAsync(_festival, start, end);
         Task<List<CalendarEvent>> solarTermTask = GetEventsSafelyAsync(_solarTerm, start, end);
         Task<List<CalendarEvent>> lunarTask = GetEventsSafelyAsync(_lunar, start, end);
+        Task<List<CalendarEvent>> supplementalTask = GetEventsSafelyAsync(_supplementalFestival, start, end);
 
-        await Task.WhenAll(holidayTask, festivalTask, solarTermTask, lunarTask);
+        await Task.WhenAll(holidayTask, festivalTask, solarTermTask, lunarTask, supplementalTask);
 
         Dictionary<DateTime, ChinaCalendarDayInfoBuilder> builders = new();
         AddHolidayInfo(builders, holidayTask.Result);
         AddFestivalInfo(builders, festivalTask.Result);
         AddSolarTermInfo(builders, solarTermTask.Result);
         AddLunarInfo(builders, lunarTask.Result);
+        List<CalendarEvent> baseEvents = CleanAndDeduplicateEvents(holidayTask.Result
+            .Concat(festivalTask.Result)
+            .Concat(solarTermTask.Result));
+        AddFestivalInfo(builders, SelectNewSupplementalEvents(baseEvents, supplementalTask.Result));
 
         return builders.ToDictionary(
             pair => pair.Key,
@@ -83,7 +104,8 @@ public sealed class ChinaCalendarService : ICalendarService, IChinaCalendarDataP
         Task festivalTask = _festival.ForceRefreshAsync();
         Task solarTermTask = _solarTerm.ForceRefreshAsync();
         Task lunarTask = _lunar.ForceRefreshAsync();
-        await Task.WhenAll(holidayTask, festivalTask, solarTermTask, lunarTask);
+        Task supplementalTask = _supplementalFestival.ForceRefreshAsync();
+        await Task.WhenAll(holidayTask, festivalTask, solarTermTask, lunarTask, supplementalTask);
     }
 
     public void Dispose()
@@ -92,6 +114,32 @@ public sealed class ChinaCalendarService : ICalendarService, IChinaCalendarDataP
         _festival.Dispose();
         _solarTerm.Dispose();
         _lunar.Dispose();
+        _supplementalFestival.Dispose();
+    }
+
+    /// <summary>
+    /// 补充源只保留现有内置源未覆盖的节日，避免与节日纪念日、农历等源重复展示。
+    /// </summary>
+    internal static List<CalendarEvent> SelectNewSupplementalEvents(
+        IEnumerable<CalendarEvent> baseEvents,
+        IEnumerable<CalendarEvent> supplementalEvents)
+    {
+        List<CalendarEvent> knownEvents = baseEvents.ToList();
+        List<CalendarEvent> result = new();
+        foreach (CalendarEvent supplementalEvent in supplementalEvents)
+        {
+            bool covered = knownEvents.Any(existing =>
+                existing.StartTime.Date == supplementalEvent.StartTime.Date
+                && IcsCalendarService.TitlesIndicateSameEvent(existing.Title, supplementalEvent.Title));
+            if (covered)
+                continue;
+
+            CalendarEvent cleaned = CleanEventTitle(supplementalEvent);
+            knownEvents.Add(cleaned);
+            result.Add(cleaned);
+        }
+
+        return result;
     }
 
     internal static void AddHolidayInfo(

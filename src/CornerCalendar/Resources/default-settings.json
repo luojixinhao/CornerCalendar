@@ -4,6 +4,7 @@
   "PopupAnimationEnabled": true,
   "PopupOpenAnimationMilliseconds": 600,
   "PopupCloseAnimationMilliseconds": 600,
+  "PopupLargePanel": false,
   "AutoStartup": false,
   "IcsUrls": [],
   "IcsAliases": [],
@@ -24,12 +25,13 @@
   "TaskbarClockDisplayMode": "AllCustom",
   "TaskbarClockFormat": "mm-dd  HH:ff:ss\\n MD   ddd ",
   "TaskbarClockFontSize": 12,
+  "TaskbarClockTextColor": "",
   "RunnerName": "icosahedron-frames",
   "ShowRunnerInTray": true,
   "WeatherLocations": [
-    "北京",
-    "大连",
-    "成都"
+    { "Name": "北京" },
+    { "Name": "大连" },
+    { "Name": "成都" }
   ],
   "WeatherProvider": "OpenMeteo",
   "WeatherApiUrl": "https://api.open-meteo.com/v1/forecast",

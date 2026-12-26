@@ -122,6 +122,7 @@ public sealed class TaskbarClockService : IDisposable
                 _ = Task.Run(() => TaskbarSymbolCache.EnsureAsync(token), token);
             }
             _buffer.SetFontSize(settings.TaskbarClockFontSize);
+            _buffer.SetTextColor(TaskbarClockColorHelper.ToColorRef(settings.TaskbarClockTextColor));
             PublishClockText();
             EnsureInjected(forceCheck: true);
             _textTimer.Start();

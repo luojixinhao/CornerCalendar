@@ -20,8 +20,18 @@
         <Border.LayoutTransform>
             <ScaleTransform ScaleX="1.1" ScaleY="1.1" />
         </Border.LayoutTransform>
-        <StackPanel>
-            <Grid Margin="0,0,0,12">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition x:Name="HistoryDividerRow" Height="Auto" />
+                <RowDefinition x:Name="HistoryHeaderRow" Height="Auto" />
+                <RowDefinition x:Name="HistoryListRow" Height="*" />
+            </Grid.RowDefinitions>
+            <Grid Grid.Row="0" Margin="0,0,0,12">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
@@ -51,7 +61,8 @@
                 </StackPanel>
             </Grid>
 
-            <Border Background="{DynamicResource HoverBrush}"
+            <Border Grid.Row="1"
+                    Background="{DynamicResource HoverBrush}"
                     BorderBrush="{DynamicResource SeparatorBrush}"
                     BorderThickness="1"
                     CornerRadius="7"
@@ -148,11 +159,11 @@
                 </StackPanel>
             </Border>
 
-            <Border x:Name="HistorySeparator" Height="1"
+            <Border x:Name="HistorySeparator" Grid.Row="2" Height="1"
                     Background="{DynamicResource SeparatorBrush}"
                     Margin="0,12,0,8" />
 
-            <Grid Margin="0,0,0,6">
+            <Grid Grid.Row="3" Margin="0,0,0,6">
                 <TextBlock Text="节日信息"
                            FontSize="{DynamicResource FontSizeItemTitle}"
                            FontWeight="SemiBold"
@@ -163,24 +174,31 @@
                            Foreground="{DynamicResource TextSecondaryBrush}" />
             </Grid>
 
-            <ScrollViewer MaxHeight="120"
+            <!-- 约完整显示 3 条事件的高度（含地点信息）；超出滚动，避免节日少时大块留白。 -->
+            <ScrollViewer Grid.Row="4"
+                          MaxHeight="240"
                           VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled">
+                          HorizontalScrollBarVisibility="Disabled"
+                          Padding="0,0,4,0">
+                <ScrollViewer.Resources>
+                    <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBarStyle}" />
+                </ScrollViewer.Resources>
                 <StackPanel x:Name="DayEventsPanel" />
             </ScrollViewer>
             <TextBlock x:Name="NoEventsText"
+                       Grid.Row="4"
                        Text="暂无节日信息"
                        FontSize="{DynamicResource FontSizeBody}"
                        Foreground="{DynamicResource TextSecondaryBrush}"
                        HorizontalAlignment="Center"
-                       Margin="0,8,0,2"
+                       VerticalAlignment="Center"
                        Visibility="Collapsed" />
 
-            <Border Height="1"
+            <Border x:Name="HistoryDivider" Grid.Row="5" Height="1"
                     Background="{DynamicResource SeparatorBrush}"
                     Margin="0,12,0,8" />
 
-            <Grid Margin="0,0,0,6">
+            <Grid Grid.Row="6" Margin="0,0,0,6">
                 <TextBlock x:Name="HistorySectionTitle"
                            Text="历史上的今天"
                            FontSize="{DynamicResource FontSizeItemTitle}"
@@ -193,32 +211,39 @@
             </Grid>
 
             <ScrollViewer x:Name="HistoryScrollViewer"
-                          MaxHeight="360"
+                          Grid.Row="7"
                           VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled">
+                          HorizontalScrollBarVisibility="Disabled"
+                          Padding="0,0,4,0">
+                <ScrollViewer.Resources>
+                    <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBarStyle}" />
+                </ScrollViewer.Resources>
                 <StackPanel x:Name="HistoryItemsPanel" />
             </ScrollViewer>
             <TextBlock x:Name="HistoryLoadingText"
+                       Grid.Row="7"
                        Text="加载中..."
                        FontSize="{DynamicResource FontSizeBody}"
                        Foreground="{DynamicResource TextSecondaryBrush}"
                        HorizontalAlignment="Center"
-                       Margin="0,8,0,2"
+                       VerticalAlignment="Center"
                        Visibility="Collapsed" />
             <TextBlock x:Name="NoHistoryText"
+                       Grid.Row="7"
                        Text="暂无历史资料"
                        FontSize="{DynamicResource FontSizeBody}"
                        Foreground="{DynamicResource TextSecondaryBrush}"
                        HorizontalAlignment="Center"
-                       Margin="0,8,0,2"
+                       VerticalAlignment="Center"
                        Visibility="Collapsed" />
             <TextBlock x:Name="HistoryErrorText"
+                       Grid.Row="7"
                        Text="历史资料加载失败"
                        FontSize="{DynamicResource FontSizeBody}"
                        Foreground="{DynamicResource TextSecondaryBrush}"
                        HorizontalAlignment="Center"
-                       Margin="0,8,0,2"
+                       VerticalAlignment="Center"
                        Visibility="Collapsed" />
-        </StackPanel>
+        </Grid>
     </Border>
 </Window>

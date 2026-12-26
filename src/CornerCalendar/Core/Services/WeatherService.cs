@@ -1,5 +1,6 @@
 using CornerCalendar.Core.Models;
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 
@@ -15,6 +16,8 @@ public static class WeatherService
     public const string DefaultWeatherApiUrl = "https://api.open-meteo.com/v1/forecast";
     public const int DefaultWeatherRefreshMinutes = 120;
 
+    internal static readonly int[] RefreshMinuteIntervals = { 1, 5, 10, 20, 30, 60, 120, 240 };
+
     private static readonly object CacheSync = new();
     private static readonly ConcurrentDictionary<string, Task<WeatherInfo?>> RefreshTasks = new();
     private static readonly Dictionary<string, CachedWeather> Cache = new(StringComparer.OrdinalIgnoreCase);
@@ -27,7 +30,7 @@ public static class WeatherService
     private static bool _cacheLoaded;
 
     public static async Task<WeatherInfo?> GetWeatherAsync(
-        string? cityName,
+        WeatherLocation location,
         CancellationToken cancellationToken = default,
         WeatherProviderOptions? providerOptions = null,
         int refreshMinutes = DefaultWeatherRefreshMinutes,
@@ -35,7 +38,7 @@ public static class WeatherService
     {
         IWeatherProvider provider = WeatherProviderFactory.Create(
             providerOptions ?? WeatherProviderOptions.Default);
-        string cacheKey = BuildCacheKey(provider.CacheIdentity, cityName);
+        string cacheKey = BuildCacheKey(provider.CacheIdentity, location);
         TimeSpan cacheLifetime = GetCacheLifetime(refreshMinutes);
         CachedWeather? cached = GetCachedWeather(cacheKey);
         if (!forceRefresh && cached?.Weather != null)
@@ -44,7 +47,7 @@ public static class WeatherService
             {
                 _ = RefreshWeatherAsync(
                     provider,
-                    cityName,
+                    location,
                     cacheKey,
                     refreshMinutes,
                     CancellationToken.None,
@@ -56,7 +59,7 @@ public static class WeatherService
 
         return await RefreshWeatherAsync(
             provider,
-            cityName,
+            location,
             cacheKey,
             refreshMinutes,
             cancellationToken,
@@ -67,29 +70,29 @@ public static class WeatherService
     /// 后台刷新多个位置。请求并行执行，避免逐个位置等待网络响应。
     /// </summary>
     public static async Task RefreshAllAsync(
-        IEnumerable<string> locations,
+        IEnumerable<WeatherLocation> locations,
         WeatherProviderOptions? providerOptions = null,
         int refreshMinutes = DefaultWeatherRefreshMinutes,
         CancellationToken cancellationToken = default)
     {
         IWeatherProvider provider = WeatherProviderFactory.Create(
             providerOptions ?? WeatherProviderOptions.Default);
-        string[] uniqueLocations = locations
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
+        Dictionary<string, WeatherLocation> uniqueLocations = new(StringComparer.OrdinalIgnoreCase);
+        foreach (WeatherLocation location in locations)
+        {
+            string cacheKey = BuildCacheKey(provider.CacheIdentity, location);
+            if (!uniqueLocations.ContainsKey(cacheKey))
+                uniqueLocations[cacheKey] = location;
+        }
 
         Task<WeatherInfo?>[] refreshTasks = uniqueLocations
-            .Select(location =>
-            {
-                string cacheKey = BuildCacheKey(provider.CacheIdentity, location);
-                return RefreshWeatherAsync(
-                    provider,
-                    location,
-                    cacheKey,
-                    refreshMinutes,
-                    cancellationToken,
-                    force: true);
-            })
+            .Select(pair => RefreshWeatherAsync(
+                provider,
+                pair.Value,
+                pair.Key,
+                refreshMinutes,
+                cancellationToken,
+                force: true))
             .ToArray();
 
         await Task.WhenAll(refreshTasks);
@@ -97,7 +100,7 @@ public static class WeatherService
 
     private static Task<WeatherInfo?> RefreshWeatherAsync(
         IWeatherProvider provider,
-        string? cityName,
+        WeatherLocation location,
         string cacheKey,
         int refreshMinutes,
         CancellationToken cancellationToken,
@@ -107,7 +110,7 @@ public static class WeatherService
             cacheKey,
             _ => RefreshWeatherCoreAsync(
                 provider,
-                cityName,
+                location,
                 cacheKey,
                 refreshMinutes,
                 cancellationToken,
@@ -116,7 +119,7 @@ public static class WeatherService
 
     private static async Task<WeatherInfo?> RefreshWeatherCoreAsync(
         IWeatherProvider provider,
-        string? cityName,
+        WeatherLocation location,
         string cacheKey,
         int refreshMinutes,
         CancellationToken cancellationToken,
@@ -130,7 +133,7 @@ public static class WeatherService
                 && DateTime.UtcNow - cached.UpdatedAtUtc < GetCacheLifetime(refreshMinutes))
                 return cached.Weather;
 
-            WeatherInfo? weather = await provider.GetWeatherAsync(cityName, cancellationToken);
+            WeatherInfo? weather = await provider.GetWeatherAsync(location, cancellationToken);
             if (weather != null)
                 SaveCachedWeather(cacheKey, weather);
 
@@ -151,11 +154,33 @@ public static class WeatherService
         }
     }
 
-    private static string BuildCacheKey(string providerIdentity, string? cityName)
-        => $"{providerIdentity}\n{(cityName ?? string.Empty).Trim()}";
+    internal static string BuildCacheKey(string providerIdentity, WeatherLocation location)
+    {
+        string locationKey;
+        if (location.IsAutomatic)
+        {
+            locationKey = string.Empty;
+        }
+        else if (location.HasCoordinates)
+        {
+            locationKey =
+                $"geo:{location.Latitude!.Value.ToString("F5", CultureInfo.InvariantCulture)}," +
+                $"{location.Longitude!.Value.ToString("F5", CultureInfo.InvariantCulture)}|" +
+                location.Name.Trim();
+        }
+        else
+        {
+            locationKey = location.Name.Trim();
+        }
 
-    private static TimeSpan GetCacheLifetime(int refreshMinutes)
-        => TimeSpan.FromMinutes(refreshMinutes is 30 or 60 or 120 or 240
+        return $"{providerIdentity}\n{locationKey}";
+    }
+
+    internal static bool IsSupportedRefreshMinutes(int refreshMinutes)
+        => Array.IndexOf(RefreshMinuteIntervals, refreshMinutes) >= 0;
+
+    internal static TimeSpan GetCacheLifetime(int refreshMinutes)
+        => TimeSpan.FromMinutes(IsSupportedRefreshMinutes(refreshMinutes)
             ? refreshMinutes
             : DefaultWeatherRefreshMinutes);
 

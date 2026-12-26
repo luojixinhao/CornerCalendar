@@ -51,7 +51,7 @@
     <Color x:Key="ShadowColor">#33000000</Color>
 
     <!-- 事件圆点 -->
-    <Color x:Key="EventDotColor">#FF0078D4</Color>
+    <Color x:Key="EventDotColor">#FF005494</Color>
     <Color x:Key="HistoryEventColor">#FF0078D4</Color>
     <Color x:Key="HistoryBirthColor">#FF2E8B57</Color>
     <Color x:Key="HistoryDeathColor">#FFB04A5A</Color>

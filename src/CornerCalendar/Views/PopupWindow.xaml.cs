@@ -25,13 +25,16 @@ public partial class PopupWindow : Window
     private DateTime? _detailDate;
     private WeatherForecastWindow? _weatherForecastWindow;
     private WeatherInfo? _currentWeather;
-    private readonly List<string> _weatherLocations;
+    private readonly List<WeatherLocation> _weatherLocations;
     private CancellationTokenSource? _weatherLoadCts;
     private int _weatherIndex;
     private bool _pendingForecastOpen;    // 天气加载中用户点击了天气区：数据到达后立即打开七天天气窗口
     private readonly DispatcherTimer _clockTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _dayChangeTimer;
+    private readonly DispatcherTimer _focusLossTimer = new() { Interval = FocusLossHideDelay };
     private const double PopupTravel = 12;
+    private const double MinWeatherCityFontSize = 8;
+    private static readonly TimeSpan FocusLossHideDelay = TimeSpan.FromSeconds(3);
     internal bool IsPopupOpen { get; private set; }
 
     public PopupWindow()
@@ -40,7 +43,7 @@ public partial class PopupWindow : Window
         _settings = AppSettings.Load();
         _weatherLocations = _settings.WeatherLocations?.Count > 0
             ? _settings.WeatherLocations.ToList()
-            : new List<string> { "" };
+            : new List<WeatherLocation> { new() };
 
         // 初始化 ViewModel
         _calendarViewModel = new CalendarViewModel();
@@ -62,7 +65,12 @@ public partial class PopupWindow : Window
 
         Loaded += OnLoaded;
         _clockTimer.Tick += UpdateClockHands;
+        _focusLossTimer.Tick += OnFocusLossTimerTick;
+        Deactivated += OnPopupDeactivated;
+        Activated += OnPopupActivated;
         IsVisibleChanged += OnClockVisibilityChanged;
+        WeatherCityGrid.SizeChanged += OnWeatherCityLayoutChanged;
+        WeatherTemperatureText.SizeChanged += OnWeatherCityLayoutChanged;
 
         // 窗口尺寸变化时重新定位（异步加载事件后窗口变高）
         SizeChanged += OnSizeChanged;
@@ -142,6 +150,7 @@ public partial class PopupWindow : Window
         }
 
         IsPopupOpen = true;
+        _focusLossTimer.Stop();
         _targetMonitor = monitor;
         if (!IsVisible)
         {
@@ -232,6 +241,83 @@ public partial class PopupWindow : Window
         NextWeatherButton.Visibility = canSwitch ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    private void SetWeatherCityText(string text)
+    {
+        WeatherCityText.Text = text;
+        UpdateWeatherCityFont();
+    }
+
+    private void OnWeatherCityLayoutChanged(object sender, SizeChangedEventArgs e)
+    {
+        UpdateWeatherCityFont();
+    }
+
+    private void UpdateWeatherCityFont()
+    {
+        if (WeatherCityText is null || WeatherCityColumn is null)
+            return;
+
+        double availableWidth = WeatherCityColumn.ActualWidth;
+        if (double.IsNaN(availableWidth) || availableWidth <= 0)
+            return;
+
+        double baseFontSize = TryFindResource("FontSizeSubtitle") is double subtitleSize
+            ? subtitleSize
+            : 14;
+        double fontSize = AutoFitTextHelper.CalculateFontSize(
+            WeatherCityText,
+            WeatherCityText.Text,
+            baseFontSize,
+            availableWidth,
+            MinWeatherCityFontSize);
+        if (Math.Abs(WeatherCityText.FontSize - fontSize) > 0.01)
+            WeatherCityText.FontSize = fontSize;
+    }
+
+    private void OnPopupDeactivated(object? sender, EventArgs e)
+    {
+        if (!IsPopupOpen)
+            return;
+
+        _focusLossTimer.Stop();
+        _focusLossTimer.Start();
+    }
+
+    private void OnPopupActivated(object? sender, EventArgs e)
+    {
+        _focusLossTimer.Stop();
+    }
+
+    private void OnFocusLossTimerTick(object? sender, EventArgs e)
+    {
+        if (!IsPopupOpen || !IsVisible || IsActive)
+        {
+            _focusLossTimer.Stop();
+            return;
+        }
+
+        if (HasOpenCompanionWindow())
+            return;
+
+        _focusLossTimer.Stop();
+        HidePopup();
+    }
+
+    private bool HasOpenCompanionWindow()
+    {
+        if (_detailWindow?.IsVisible == true || _weatherForecastWindow?.IsVisible == true)
+            return true;
+
+        foreach (Window window in OwnedWindows)
+        {
+            if (window.IsVisible)
+                return true;
+        }
+
+        return Application.Current?.Windows.OfType<SettingsWindow>()
+            .Any(window => window.IsVisible) == true;
+    }
+
     private void StartWeatherLoad(bool forceRefresh = false)
     {
         if (_weatherLoadCts != null)
@@ -253,9 +339,9 @@ public partial class PopupWindow : Window
 
     private async Task LoadWeatherAsync(int index, CancellationToken cancellationToken, bool forceRefresh)
     {
-        string location = _weatherLocations[index];
+        WeatherLocation location = _weatherLocations[index];
         WeatherIconHost.Content = null;
-        WeatherCityText.Text = string.IsNullOrWhiteSpace(location) ? "自动定位" : location;
+        SetWeatherCityText(location.IsAutomatic ? "自动定位" : location.Name);
         WeatherConditionRun.Text = "加载天气中...";
         SetWeatherSummary(null, null);
         ApplyWeatherSurface(WeatherIconKind.Unknown);
@@ -286,7 +372,7 @@ public partial class PopupWindow : Window
             WeatherIconHost.Content = WeatherIconFactory.Create(
                 weather.IconKind,
                 weather.ProviderIconCode);
-            WeatherCityText.Text = weather.City;
+            SetWeatherCityText(weather.City);
             WeatherConditionRun.Text = weather.Description;
             WeatherForecastDay? today = weather.Forecast
                 .FirstOrDefault(day => day.Date.Date == DateTime.Today);
@@ -424,8 +510,9 @@ public partial class PopupWindow : Window
         // #1 主题
         ThemeHelper.ApplyTheme(_settings.ThemeMode);
 
-        // #2 字体大小偏移
+        // #2 字体大小偏移与主面板整体缩放
         ApplyFontSizeOffset();
+        ApplyPanelScale();
 
         // #6 周起始日（网格数据已在 VM 构造时按设置完成首次加载，这里只同步表头，不再重复刷新 —— ISSUES #10）
         _calendarViewModel.WeekStartDay = _settings.WeekStartDay == WeekStartDay.Monday ? 1 : 0;
@@ -487,21 +574,20 @@ public partial class PopupWindow : Window
     /// </summary>
     public void RefreshWeatherSettings()
     {
-        string? currentLocation = _weatherIndex >= 0 && _weatherIndex < _weatherLocations.Count
+        WeatherLocation? currentLocation = _weatherIndex >= 0 && _weatherIndex < _weatherLocations.Count
             ? _weatherLocations[_weatherIndex]
             : null;
 
-        List<string> locations = (_settings.WeatherLocations ?? new List<string>()).ToList();
+        List<WeatherLocation> locations = (_settings.WeatherLocations ?? new List<WeatherLocation>()).ToList();
         if (locations.Count == 0)
-            locations.Add(string.Empty);
+            locations.Add(new WeatherLocation());
 
         _weatherLocations.Clear();
         _weatherLocations.AddRange(locations);
 
         int currentIndex = currentLocation is null
             ? -1
-            : _weatherLocations.FindIndex(location =>
-                string.Equals(location, currentLocation, StringComparison.OrdinalIgnoreCase));
+            : _weatherLocations.FindIndex(location => location.Equals(currentLocation));
         _weatherIndex = currentIndex >= 0
             ? currentIndex
             : Math.Clamp(_weatherIndex, 0, _weatherLocations.Count - 1);
@@ -529,10 +615,26 @@ public partial class PopupWindow : Window
         ("FontSizeFootnote", 10),
         ("FontSizeCaption", 9),
         ("FontSizeLunar", 8),
-        ("FontSizeCalendarInfo", 9),
+        ("FontSizeCalendarInfo", 8),
     };
 
     private const double MainWindowScale = 1.3;
+
+    /// <summary>标准主面板的窗口宽度与根缩放；大号主面板在此基础上按比例整体放大。</summary>
+    private const double BasePopupWidth = 486;
+    private const double BaseRootScale = 1.1;
+    private const double LargePanelFactor = 1.2;
+
+    /// <summary>
+    /// 应用主面板整体缩放：大号主面板保持当前布局比例整体放大，并同步窗口宽度。
+    /// </summary>
+    private void ApplyPanelScale()
+    {
+        double factor = _settings.PopupLargePanel ? LargePanelFactor : 1.0;
+        RootScale.ScaleX = BaseRootScale * factor;
+        RootScale.ScaleY = BaseRootScale * factor;
+        Width = BasePopupWidth * factor;
+    }
 
     /// <summary>
     /// 应用字体大小偏移：offset 范围 -2~+2，每级缩放 6%（与旧版手感一致），
@@ -546,6 +648,8 @@ public partial class PopupWindow : Window
             Application.Current.Resources[key] = baseSize * scale;
             Resources[key] = baseSize * MainWindowScale * scale;
         }
+
+        UpdateWeatherCityFont();
     }
 
     /// <summary>
@@ -556,6 +660,7 @@ public partial class PopupWindow : Window
         if (!IsPopupOpen)
             return;
 
+        _focusLossTimer.Stop();
         IsPopupOpen = false;
         RootBorder.IsHitTestVisible = false;
         _pendingForecastOpen = false;
@@ -666,6 +771,7 @@ public partial class PopupWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _clockTimer.Stop();
+        _focusLossTimer.Stop();
         IsVisibleChanged -= OnClockVisibilityChanged;
         DisposeChildWindows();
         if (_weatherLoadCts != null)

@@ -38,6 +38,9 @@ public class AppSettings
 
     public int PopupCloseAnimationMilliseconds { get; set; } = 150;
 
+    // 日历主面板整体放大（大号主面板）
+    public bool PopupLargePanel { get; set; } = false;
+
     // #3 开机自启动
     public bool AutoStartup { get; set; } = false;
 
@@ -112,14 +115,22 @@ public class AppSettings
     // 任务栏时钟字号（DIP）
     public int TaskbarClockFontSize { get; set; } = 12;
 
+    // 任务栏时钟文字颜色（#RRGGBB）；空字符串表示跟随系统
+    public string TaskbarClockTextColor { get; set; } = string.Empty;
+
     // 当前选中的托盘跑者（Resources\Runners 下的文件夹名），缺失时回退默认值
     public string RunnerName { get; set; } = RunnerLibrary.DefaultRunnerName;
 
     // 是否在托盘显示跑者；关闭后显示默认托盘图标，并停止 CPU 采样
     public bool ShowRunnerInTray { get; set; } = true;
 
-    // 天气位置列表：空字符串表示使用公网 IP 自动定位
-    public List<string> WeatherLocations { get; set; } = new() { "北京", "大连", "成都" };
+    // 天气位置列表：名称为空且无坐标时表示使用公网 IP 自动定位
+    public List<WeatherLocation> WeatherLocations { get; set; } = new()
+    {
+        new WeatherLocation { Name = "北京" },
+        new WeatherLocation { Name = "大连" },
+        new WeatherLocation { Name = "成都" }
+    };
 
     // 天气数据源：Open-Meteo 或和风天气
     public WeatherProviderKind WeatherProvider { get; set; } = WeatherProviderKind.OpenMeteo;

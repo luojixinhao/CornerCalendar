@@ -23,15 +23,15 @@ CornerCalendar is a Windows calendar utility that replaces the taskbar calendar 
 ## Features
 
 - Monthly calendar with lunar dates, traditional festivals, solar terms, legal holidays, and Chinese mainland workday adjustments.
-- Four built-in ICS calendars from [YangH9/ChinaCalendar](https://github.com/YangH9/ChinaCalendar): legal holidays and makeup workdays, festivals and observances, solar terms, and lunar dates; all use local caching.
+- Four built-in ICS calendars from [YangH9/ChinaCalendar](https://github.com/YangH9/ChinaCalendar): legal holidays and makeup workdays, festivals and observances, solar terms, and lunar dates; plus one supplemental public-festival ICS from [china-holidays-extra](https://wzx-xle.github.io/china-holidays-extra/) (MIT) that includes Christmas and other observances; all use local caching.
 - Daily auspicious and inauspicious activities are calculated with the MIT-licensed [6tail/lunar-csharp](https://github.com/6tail/lunar-csharp) library; ICS-provided values take priority when available.
 - ICS subscriptions parsed by [Ical.Net](https://github.com/ical-org/ical.net), including multiple subscriptions, aliases, refresh intervals, and event-color dots.
 - Click a date to open a separate detail window showing lunar information, holidays, and that day's schedules.
-- Optional weather summary at the top of the calendar, with IP-based automatic location or manually configured cities. Multiple cities can be switched from the main panel. Weather is prefetched in the background, cached locally, and refreshed at a configurable 30/60/120/240-minute interval (120 minutes by default).
+- Optional weather summary at the top of the calendar, with IP-based automatic location or searched and selected locations whose administrative region and coordinates are saved (so duplicate city names resolve to the intended place). Multiple locations can be switched from the main panel. Weather is prefetched in the background, cached locally, and refreshed at a configurable 1/5/10/20/30/60/120/240-minute interval (120 minutes by default).
 - Animated tray runner inspired by [RunCat365](https://github.com/runcat-dev/RunCat365) with 40 bundled runners from [RunnerGallery](https://runcat-dev.github.io/RunnerGallery/): animation speed follows CPU load, dark themes are recolored automatically, and a settings tab previews and selects runners.
 - Automatic GitHub Release checks with Windows notification center reminders; click a notification to open its release page, or skip that version from the tray menu. The About page includes an automatic-check switch (on by default, checks once 30 seconds after startup) and manual checks.
-- Tray context menu, startup option, light/dark/follow-system themes, configurable font size, and settings/about/update pages.
-- Custom taskbar time is enabled on all displays by default. In Settings → General, choose custom time, Windows time, or hidden time for each display. Templates support spaces, line breaks, weekdays, and lunar dates. Windows controls its own clock format and seconds; exiting restores native clocks.
+- Tray context menu, startup option, light/dark/follow-system themes, configurable font size, a large main-panel option, and settings/about/update pages.
+- Custom taskbar time is enabled on all displays by default. In Settings → General, choose custom time, Windows time, or hidden time for each display. Templates support spaces, line breaks, weekdays, and lunar dates, and the clock text color and font size can be customized for screens using custom time. Windows controls its own clock format and seconds; exiting restores native clocks.
 - No taskbar overlay windows or system file changes. On Windows 11, the app downloads Microsoft public symbols in the background for second-by-second updates and per-display settings. The cache works offline until a Windows update requires new symbols. Without symbols, uniform custom clocks follow the system refresh schedule and mixed configurations show system clocks.
 
 ## Requirements
@@ -98,9 +98,9 @@ Weather automatic location uses a public IP geolocation service. Manually config
 
 ## Configuration
 
-Settings → General provides a main window animation switch and separate opening and closing durations from 0 to 2000 milliseconds. Opening and closing both default to 600 ms. A value of 0 completes the transition immediately. Animations also follow the Windows animation effects setting.
+Settings → General provides a main window animation switch and separate opening and closing durations from 0 to 2000 milliseconds. Opening and closing both default to 600 ms. A value of 0 completes the transition immediately. Animations also follow the Windows animation effects setting. Below the font size slider, the large main-panel switch proportionally scales the calendar panel. Above the taskbar clock format, the clock text color and font size can be configured.
 
-The Settings window can configure theme, font size, startup behavior, user ICS subscriptions, ICS refresh frequency, weather provider, weather locations, weather API URL, weather refresh frequency, display options, and the tray runner. The weather provider can be Open-Meteo or QWeather; QWeather uses Ed25519 JWT authentication and requires an API host, developer ID, project ID, key ID, and PEM private key. The weather refresh frequency defaults to 120 minutes and can be changed to 30, 60, or 240 minutes.
+The Settings window can configure theme, font size, startup behavior, user ICS subscriptions, ICS refresh frequency, weather provider, weather locations, weather API URL, weather refresh frequency, display options, and the tray runner. The weather provider can be Open-Meteo or QWeather; QWeather uses Ed25519 JWT authentication and requires an API host, developer ID, project ID, key ID, and PEM private key. When adding a weather location, search by name and pick a candidate showing its administrative region; the selected coordinates are saved. Locations saved by name in older versions continue to be resolved by name. The weather refresh frequency can be 1, 5, 10, 20, 30, 60, 120, or 240 minutes and defaults to 120 minutes.
 
 ## Project Layout
 
@@ -125,6 +125,7 @@ The application uses ICS subscriptions as its only calendar data source. The bui
 - `中国日历-节日纪念日`: festivals and observances — [`cal_festival.ics`](https://yangh9.github.io/ChinaCalendar/cal_festival.ics).
 - `中国日历-二十四节气`: the 24 solar terms — [`cal_solarTerm.ics`](https://yangh9.github.io/ChinaCalendar/cal_solarTerm.ics).
 - `中国日历-农历`: lunar dates and almanac information — [`cal_lunar.ics`](https://yangh9.github.io/ChinaCalendar/cal_lunar.ics).
+- `中国日历-公共节日补充`: supplemental public festivals not covered by the other built-in sources (such as Christmas, Halloween, and Thanksgiving) — [`china-holidays-extra.ics`](https://wzx-xle.github.io/china-holidays-extra/china-holidays-extra.ics), MIT licensed.
 
 User-added calendars are also loaded through ICS. The Windows system calendar is not used by the application.
 

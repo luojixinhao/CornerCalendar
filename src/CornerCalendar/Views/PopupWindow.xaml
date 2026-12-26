@@ -55,7 +55,7 @@
             CornerRadius="12"
             ClipToBounds="True">
         <Border.LayoutTransform>
-            <ScaleTransform ScaleX="1.1" ScaleY="1.1" />
+            <ScaleTransform x:Name="RootScale" ScaleX="1.1" ScaleY="1.1" />
         </Border.LayoutTransform>
         <Border.RenderTransform>
             <TranslateTransform x:Name="PopupSlide" />
@@ -80,9 +80,9 @@
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" MinWidth="110" MaxWidth="160" />
+                        <ColumnDefinition Width="*" MinWidth="110" />
                         <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" MinWidth="100" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -99,9 +99,9 @@
                     <!-- 主视觉：城市与温度同一行，温度放大加粗作为绝对视觉中心 -->
                     <StackPanel Grid.Row="1" Grid.Column="1"
                                 VerticalAlignment="Center">
-                        <Grid HorizontalAlignment="Left">
+                        <Grid x:Name="WeatherCityGrid" HorizontalAlignment="Stretch">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition x:Name="WeatherCityColumn" Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="WeatherCityText"
@@ -109,13 +109,12 @@
                                        FontSize="{DynamicResource FontSizeSubtitle}"
                                        FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextPrimaryBrush}"
-                                       TextTrimming="CharacterEllipsis"
-                                       MaxWidth="120"
+                                       TextWrapping="NoWrap"
                                        VerticalAlignment="Center" />
                             <TextBlock Grid.Column="1" x:Name="WeatherTemperatureText"
                                        FontSize="{DynamicResource FontSizeHero}"
                                        FontWeight="Bold"
-                                       Margin="20,0,0,0"
+                                       Margin="8,0,0,0"
                                        VerticalAlignment="Center">
                                 <Run x:Name="CurrentTemperatureRun"
                                      Text="--°"
