@@ -30,11 +30,13 @@
 
 #define CLOCKTAP_MAX_PATCHES 512
 #define CLOCKTAP_MAX_CLOCKS 8
+#define CLOCKTAP_MAX_TRAY_WINDOWS 96
 #define CLOCKTAP_CLOCK_TIMER 0xCC01
 // 安装/卸载交给时钟窗口自身处理：SetTimer、KillTimer 与恢复窗口过程都必须在窗口所属线程执行，
 // 从注入线程直接调用只会把 WM_TIMER 投递到注入线程的队列，时钟永远不会刷新。
 #define CLOCKTAP_MSG_INSTALL (WM_APP + 0x51)
 #define CLOCKTAP_MSG_UNINSTALL (WM_APP + 0x52)
+#define CLOCKTAP_MSG_TRAY_UNINSTALL (WM_APP + 0x53)
 #define CLOCKTAP_WINDOWS11_BUILD 22000
 
 namespace
@@ -157,10 +159,13 @@ namespace
 	struct LegacyClock
 	{
 		HWND hwnd;
+		HWND tray;
 		CallbackRelay* relay;
 		WNDPROC oldProc;
 		int originalWidth;
 		int currentWidth;
+		int desiredWidth;
+		int appliedExtra;
 		int fontSize;
 		UINT dpi;
 		WCHAR fontFamily[CLOCKTAP_FONT_CAPACITY];
@@ -173,6 +178,14 @@ namespace
 		volatile LONG timerInstalled;
 		bool hidden;
 		bool originallyVisible;
+		bool customActive;
+		bool layered;
+		bool layeredFailed;
+		bool originallyLayered;
+		bool originalLayeredAttributesValid;
+		COLORREF originalLayeredColorKey;
+		BYTE originalLayeredAlpha;
+		DWORD originalLayeredFlags;
 	};
 
 	LegacyClock g_clocks[CLOCKTAP_MAX_CLOCKS];
@@ -180,6 +193,21 @@ namespace
 	SRWLOCK g_clockLock = SRWLOCK_INIT;
 	// 安装/卸载互斥：注入线程每 3 秒重扫任务栏，宿主线程可能同时在卸载，槽位复用必须串行化。
 	SRWLOCK g_clockOpsLock = SRWLOCK_INIT;
+
+	// Win10 托盘布局子类化：kind 0 = TrayNotifyWnd，1 = 托盘子窗口，2 = 任务栏任务按钮容器。
+	struct LegacyTrayWindow
+	{
+		HWND hwnd;
+		CallbackRelay* relay;
+		WNDPROC oldProc;
+		volatile LONG active;
+		int kind;
+		bool afterClock;
+	};
+
+	LegacyTrayWindow g_trayWindows[CLOCKTAP_MAX_TRAY_WINDOWS];
+	LONG g_trayWindowCount;
+	SRWLOCK g_trayWindowLock = SRWLOCK_INIT;
 
 	struct ClockOpsGuard
 	{
@@ -688,7 +716,9 @@ namespace
 		}
 	}
 
-	void EnsureClockFonts(LegacyClock* clock, const SharedSnapshot& snapshot, UINT dpi, int lineCount, int clientHeight)
+	int MeasureLine(HDC dc, HFONT font, const wchar_t* text);
+
+	void EnsureClockFonts(LegacyClock* clock, const SharedSnapshot& snapshot, UINT dpi, int lineCount, int clientHeight, int availableWidth)
 	{
 		wchar_t face[CLOCKTAP_FONT_CAPACITY] = {};
 		wcsncpy_s(face, _countof(face), snapshot.fontFamily[0] != L'\0' ? snapshot.fontFamily : L"Segoe UI", _TRUNCATE);
@@ -708,32 +738,77 @@ namespace
 			if (total > availableDips)
 			{
 				int scale = MulDiv(availableDips, 1000, total);
-				timeDips = ClampInt(MulDiv(timeDips, scale, 1000), 8, timeDips);
-				dateDips = ClampInt(MulDiv(dateDips, scale, 1000), 8, dateDips);
+				timeDips = ClampInt(MulDiv(timeDips, scale, 1000), 5, timeDips);
+				dateDips = ClampInt(MulDiv(dateDips, scale, 1000), 5, dateDips);
 			}
 		}
 
-		int timeHeight = ScaleForDpi(timeDips, dpi);
-		int dateHeight = ScaleForDpi(dateDips, dpi);
+		int baseTimeHeight = ScaleForDpi(timeDips, dpi);
+		int baseDateHeight = ScaleForDpi(dateDips, dpi);
 		int gap = ScaleForDpi(gapDips, dpi);
-		if (clock->timeFont && clock->dateFont
+		bool commonMatch = clock->timeFont && clock->dateFont
 			&& clock->fontSize == snapshot.fontSize
 			&& clock->dpi == dpi
-			&& clock->timeHeight == timeHeight
-			&& clock->dateHeight == dateHeight
 			&& clock->lineGap == gap
-			&& wcscmp(clock->fontFamily, face) == 0)
+			&& wcscmp(clock->fontFamily, face) == 0;
+		bool baseMatch = commonMatch
+			&& clock->timeHeight == baseTimeHeight
+			&& clock->dateHeight == baseDateHeight;
+
+		int finalTimeHeight = baseTimeHeight;
+		int finalDateHeight = baseDateHeight;
+		if (availableWidth > 0 && lineCount > 0)
+		{
+			int padding = ScaleForDpi(8, dpi);
+			int limit = availableWidth - padding * 2;
+			if (limit > 0)
+			{
+				HFONT measureTime = baseMatch ? clock->timeFont : CreateClockFont(face, -baseTimeHeight, FW_SEMIBOLD);
+				HFONT measureDate = baseMatch ? clock->dateFont : CreateClockFont(face, -baseDateHeight, FW_NORMAL);
+				HDC dc = GetDC(clock->hwnd);
+				if (dc)
+				{
+					int contentWidth = 0;
+					for (int index = 0; index < lineCount; ++index)
+					{
+						int width = MeasureLine(dc, index == 0 ? measureTime : measureDate, snapshot.lines[index]);
+						if (width > contentWidth)
+							contentWidth = width;
+					}
+					ReleaseDC(clock->hwnd, dc);
+					if (contentWidth > limit)
+					{
+						int scale = MulDiv(limit, 1000, contentWidth);
+						int fittedTimeDips = ClampInt(MulDiv(timeDips, scale, 1000), 5, timeDips);
+						int fittedDateDips = ClampInt(MulDiv(dateDips, scale, 1000), 5, dateDips);
+						finalTimeHeight = ScaleForDpi(fittedTimeDips, dpi);
+						finalDateHeight = ScaleForDpi(fittedDateDips, dpi);
+					}
+				}
+				if (!baseMatch)
+				{
+					if (measureTime)
+						DeleteObject(measureTime);
+					if (measureDate)
+						DeleteObject(measureDate);
+				}
+			}
+		}
+
+		if (commonMatch
+			&& clock->timeHeight == finalTimeHeight
+			&& clock->dateHeight == finalDateHeight)
 		{
 			return;
 		}
 
 		DeleteClockFonts(clock);
-		clock->timeFont = CreateClockFont(face, -timeHeight, FW_SEMIBOLD);
-		clock->dateFont = CreateClockFont(face, -dateHeight, FW_NORMAL);
+		clock->timeFont = CreateClockFont(face, -finalTimeHeight, FW_SEMIBOLD);
+		clock->dateFont = CreateClockFont(face, -finalDateHeight, FW_NORMAL);
 		clock->fontSize = snapshot.fontSize;
 		clock->dpi = dpi;
-		clock->timeHeight = timeHeight;
-		clock->dateHeight = dateHeight;
+		clock->timeHeight = finalTimeHeight;
+		clock->dateHeight = finalDateHeight;
 		clock->lineGap = gap;
 		wcsncpy_s(clock->fontFamily, _countof(clock->fontFamily), face, _TRUNCATE);
 	}
@@ -776,6 +851,94 @@ namespace
 		return clock ? clock->currentWidth : 0;
 	}
 
+	LegacyTrayWindow* FindLegacyTrayWindow(HWND hwnd)
+	{
+		LegacyTrayWindow* found = nullptr;
+		AcquireSRWLockShared(&g_trayWindowLock);
+		for (LONG index = 0; index < g_trayWindowCount; ++index)
+		{
+			if (g_trayWindows[index].active && g_trayWindows[index].hwnd == hwnd)
+			{
+				found = &g_trayWindows[index];
+				break;
+			}
+		}
+		ReleaseSRWLockShared(&g_trayWindowLock);
+		return found;
+	}
+
+	bool IsLegacyTrayManaged(HWND tray)
+	{
+		if (!tray)
+			return false;
+		bool found = false;
+		AcquireSRWLockShared(&g_trayWindowLock);
+		for (LONG index = 0; index < g_trayWindowCount; ++index)
+		{
+			if (g_trayWindows[index].active && g_trayWindows[index].kind == 0 && g_trayWindows[index].hwnd == tray)
+			{
+				found = true;
+				break;
+			}
+		}
+		ReleaseSRWLockShared(&g_trayWindowLock);
+		return found;
+	}
+
+	int LegacyExtraForTray(HWND tray)
+	{
+		if (!tray)
+			return 0;
+		int extra = 0;
+		AcquireSRWLockShared(&g_clockLock);
+		for (LONG index = 0; index < g_clockCount; ++index)
+		{
+			LegacyClock* clock = &g_clocks[index];
+			if (!clock->active || !clock->hwnd || !clock->customActive || clock->tray != tray)
+				continue;
+			if (clock->desiredWidth > clock->originalWidth)
+			{
+				int delta = clock->desiredWidth - clock->originalWidth;
+				if (delta > extra)
+					extra = delta;
+			}
+		}
+		ReleaseSRWLockShared(&g_clockLock);
+		return extra;
+	}
+
+	void RelayoutLegacyTaskbar(HWND clockHwnd)
+	{
+		HWND taskbar = GetAncestor(clockHwnd, GA_ROOT);
+		if (!taskbar)
+			return;
+
+		RECT client = {};
+		if (!GetClientRect(taskbar, &client))
+			return;
+		int width = client.right - client.left;
+		int height = client.bottom - client.top;
+
+		wchar_t className[64] = {};
+		GetClassNameW(taskbar, className, _countof(className));
+		DWORD_PTR result = 0;
+		if (wcscmp(className, L"Shell_SecondaryTrayWnd") == 0)
+		{
+			WINDOWPOS position = {};
+			position.hwnd = taskbar;
+			position.cx = width;
+			position.cy = height;
+			position.flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE;
+			SendMessageTimeoutW(taskbar, WM_WINDOWPOSCHANGED, 0, reinterpret_cast<LPARAM>(&position),
+				SMTO_ABORTIFHUNG | SMTO_BLOCK, 1000, &result);
+		}
+		else
+		{
+			SendMessageTimeoutW(taskbar, WM_SIZE, SIZE_RESTORED, MAKELPARAM(width, height),
+				SMTO_ABORTIFHUNG | SMTO_BLOCK, 1000, &result);
+		}
+	}
+
 	void ResizeClock(LegacyClock* clock, int width)
 	{
 		if (!clock || !clock->hwnd || width < 1)
@@ -813,10 +976,185 @@ namespace
 		return rect.bottom - rect.top > rect.right - rect.left;
 	}
 
+	// 时钟可占用的最大宽度：按任务栏宽度限制额外扩展，避免无限覆盖任务栏；竖排任务栏保持原宽。
+	int LegacyAvailableWidth(LegacyClock* clock, UINT dpi)
+	{
+		if (!clock || !clock->hwnd)
+			return 0;
+		if (IsVerticalTaskbar(clock->hwnd))
+			return clock->originalWidth;
+
+		int extra = ScaleForDpi(240, dpi);
+		HWND taskbar = GetAncestor(clock->hwnd, GA_ROOT);
+		RECT taskbarClient = {};
+		if (taskbar && GetClientRect(taskbar, &taskbarClient))
+		{
+			int limit = (taskbarClient.right - taskbarClient.left) / 3;
+			if (extra > limit)
+				extra = limit;
+		}
+
+		return clock->originalWidth + (extra > 0 ? extra : 0);
+	}
+
 	COLORREF TextColorForBackground(COLORREF background)
 	{
 		int luminance = (GetRValue(background) * 299 + GetGValue(background) * 587 + GetBValue(background) * 114) / 1000;
 		return luminance < 128 ? RGB(255, 255, 255) : RGB(0, 0, 0);
+	}
+
+	// 从屏幕取时钟左上角空白处的像素，得到 DWM 合成后的任务栏背景（含透明、强调色与浅色主题）。
+	COLORREF SampleLegacyBackground(HWND hwnd)
+	{
+		if (!hwnd)
+			return CLR_INVALID;
+
+		POINT point = { 1, 1 };
+		if (!ClientToScreen(hwnd, &point))
+			return CLR_INVALID;
+
+		HDC screen = GetDC(nullptr);
+		if (!screen)
+			return CLR_INVALID;
+		COLORREF color = GetPixel(screen, point.x, point.y);
+		ReleaseDC(nullptr, screen);
+		return color;
+	}
+
+	COLORREF FallbackLegacyBackground()
+	{
+		HIGHCONTRASTW contrast = {};
+		contrast.cbSize = sizeof(contrast);
+		if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0)
+			&& (contrast.dwFlags & HCF_HIGHCONTRASTON) != 0)
+		{
+			return GetSysColor(COLOR_WINDOW);
+		}
+
+		DWORD light = 0;
+		DWORD size = sizeof(light);
+		if (RegGetValueW(
+			HKEY_CURRENT_USER,
+			L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+			L"SystemUsesLightTheme",
+			RRF_RT_REG_DWORD,
+			nullptr,
+			&light,
+			&size) == ERROR_SUCCESS && light != 0)
+		{
+			return RGB(255, 255, 255);
+		}
+
+		return RGB(0, 0, 0);
+	}
+
+	COLORREF ResolveLegacyForeground(const SharedSnapshot& snapshot, COLORREF background)
+	{
+		if (snapshot.textColor != 0)
+			return static_cast<COLORREF>(snapshot.textColor);
+		return TextColorForBackground(background);
+	}
+
+	UINT LegacyTextAlignment(int textAlign)
+	{
+		if (textAlign == 1)
+			return DT_CENTER;
+		if (textAlign == 2)
+			return DT_LEFT;
+		return DT_RIGHT;
+	}
+
+	void DrawLegacyLines(HDC dc, const LegacyClock* clock, const SharedSnapshot& snapshot, const RECT& area, UINT dpi)
+	{
+		int lineCount = ClampInt(snapshot.lineCount, 1, CLOCKTAP_MAX_LINES);
+		int total = clock->timeHeight + (lineCount - 1) * (clock->lineGap + clock->dateHeight);
+		int top = area.top + (area.bottom - area.top - total) / 2;
+		if (top < area.top)
+			top = area.top;
+
+		int padding = ScaleForDpi(6, dpi);
+		UINT align = LegacyTextAlignment(snapshot.textAlign);
+		int y = top;
+		for (int index = 0; index < lineCount; ++index)
+		{
+			int height = index == 0 ? clock->timeHeight : clock->dateHeight;
+			HFONT font = index == 0 ? clock->timeFont : clock->dateFont;
+			if (font)
+			{
+				RECT lineRect = { area.left + padding, y, area.right - padding, y + height };
+				HGDIOBJ previous = SelectObject(dc, font);
+				DrawTextW(dc, snapshot.lines[index], -1, &lineRect,
+					DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX | align);
+				if (previous)
+					SelectObject(dc, previous);
+			}
+			y += height;
+			if (index + 1 < lineCount)
+				y += clock->lineGap;
+		}
+	}
+
+	void CaptureLegacyLayeredState(LegacyClock* clock)
+	{
+		clock->originallyLayered = false;
+		clock->originalLayeredAttributesValid = false;
+		clock->originalLayeredColorKey = 0;
+		clock->originalLayeredAlpha = 255;
+		clock->originalLayeredFlags = 0;
+		if (!clock->hwnd)
+			return;
+
+		LONG_PTR style = GetWindowLongPtrW(clock->hwnd, GWL_EXSTYLE);
+		if ((style & WS_EX_LAYERED) == 0)
+			return;
+
+		clock->originallyLayered = true;
+		COLORREF key = 0;
+		BYTE alpha = 0;
+		DWORD flags = 0;
+		if (GetLayeredWindowAttributes(clock->hwnd, &key, &alpha, &flags))
+		{
+			clock->originalLayeredAttributesValid = true;
+			clock->originalLayeredColorKey = key;
+			clock->originalLayeredAlpha = alpha;
+			clock->originalLayeredFlags = flags;
+		}
+	}
+
+	// 任务栏背景可能是 DWM 合成的透明材质，不能整块填充不透明颜色；用 WS_EX_LAYERED 逐像素自绘保留透明。
+	void SetLegacyLayered(LegacyClock* clock, bool enabled)
+	{
+		if (!clock || !clock->hwnd || !clock->active)
+			return;
+		if (clock->layered == enabled)
+			return;
+
+		LONG_PTR style = GetWindowLongPtrW(clock->hwnd, GWL_EXSTYLE);
+		if (enabled)
+		{
+			if ((style & WS_EX_LAYERED) == 0)
+			{
+				SetWindowLongPtrW(clock->hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED);
+				SetWindowPos(clock->hwnd, nullptr, 0, 0, 0, 0,
+					SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+			}
+			clock->layered = true;
+			Log(L"LEGACY-LAYERED on hwnd=%p", clock->hwnd);
+			return;
+		}
+
+		if (!clock->originallyLayered && (style & WS_EX_LAYERED) != 0)
+		{
+			SetWindowLongPtrW(clock->hwnd, GWL_EXSTYLE, style & ~static_cast<LONG_PTR>(WS_EX_LAYERED));
+			SetWindowPos(clock->hwnd, nullptr, 0, 0, 0, 0,
+				SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+		}
+		else if (clock->originallyLayered && clock->originalLayeredAttributesValid)
+		{
+			SetLayeredWindowAttributes(clock->hwnd, clock->originalLayeredColorKey, clock->originalLayeredAlpha, clock->originalLayeredFlags);
+		}
+		clock->layered = false;
+		Log(L"LEGACY-LAYERED off hwnd=%p", clock->hwnd);
 	}
 
 	void UpdateLegacyClock(LegacyClock* clock)
@@ -835,6 +1173,14 @@ namespace
 		bool custom = usable && !hide && snapshot.visible && UseCustomFormat(clock->hwnd, snapshot);
 		if (!custom)
 		{
+			bool hadExtra = clock->appliedExtra != 0;
+			clock->customActive = false;
+			clock->desiredWidth = 0;
+			clock->appliedExtra = 0;
+			clock->layeredFailed = false;
+			SetLegacyLayered(clock, false);
+			if (hadExtra)
+				RelayoutLegacyTaskbar(clock->hwnd);
 			if (GetClockWidth(clock) != clock->originalWidth)
 				ResizeClock(clock, clock->originalWidth);
 			InvalidateRect(clock->hwnd, nullptr, TRUE);
@@ -845,7 +1191,8 @@ namespace
 		int lineCount = ClampInt(snapshot.lineCount, 1, CLOCKTAP_MAX_LINES);
 		RECT client = {};
 		GetClientRect(clock->hwnd, &client);
-		EnsureClockFonts(clock, snapshot, dpi, lineCount, client.bottom - client.top);
+		int availableWidth = LegacyAvailableWidth(clock, dpi);
+		EnsureClockFonts(clock, snapshot, dpi, lineCount, client.bottom - client.top, availableWidth);
 
 		int contentWidth = 0;
 		HDC dc = GetDC(clock->hwnd);
@@ -862,23 +1209,151 @@ namespace
 
 		int padding = ScaleForDpi(8, dpi);
 		int desired = contentWidth + padding * 2;
-		int maxWidth = IsVerticalTaskbar(clock->hwnd)
-			? clock->originalWidth
-			: clock->originalWidth + ScaleForDpi(120, dpi);
+		int maxWidth = availableWidth > 0 ? availableWidth : desired;
+		if (maxWidth < clock->originalWidth)
+			maxWidth = clock->originalWidth;
 		if (desired > maxWidth)
 			desired = maxWidth;
 		if (desired < clock->originalWidth)
 			desired = clock->originalWidth;
 
-		if (desired != GetClockWidth(clock))
-			ResizeClock(clock, desired);
-
+		clock->desiredWidth = desired;
+		clock->customActive = true;
+		if (!clock->layeredFailed)
+			SetLegacyLayered(clock, true);
+		int extra = desired - clock->originalWidth;
+		if (extra < 0)
+			extra = 0;
+		if (IsLegacyTrayManaged(GetParent(clock->hwnd)))
+		{
+			if (extra != clock->appliedExtra)
+			{
+				clock->appliedExtra = extra;
+				RelayoutLegacyTaskbar(clock->hwnd);
+				Log(L"LEGACY-RESIZE hwnd=%p width=%d original=%d", clock->hwnd, desired, clock->originalWidth);
+			}
+		}
+		else
+		{
+			clock->appliedExtra = 0;
+		}
 		InvalidateRect(clock->hwnd, nullptr, FALSE);
 	}
 
-	void PaintLegacyClock(LegacyClock* clock)
+	bool PaintLegacyClockLayered(LegacyClock* clock)
 	{
-		if (!clock || !clock->active)
+		if (!clock || !clock->active || !clock->hwnd)
+			return false;
+
+		SharedSnapshot snapshot = {};
+		if (!ReadSharedSnapshot(snapshot) || !snapshot.visible || !UseCustomFormat(clock->hwnd, snapshot))
+			return true;
+
+		RECT client = {};
+		GetClientRect(clock->hwnd, &client);
+		int width = client.right - client.left;
+		int height = client.bottom - client.top;
+		if (width <= 0 || height <= 0)
+			return true;
+
+		UINT dpi = GetWindowDpiSafe(clock->hwnd);
+		int lineCount = ClampInt(snapshot.lineCount, 1, CLOCKTAP_MAX_LINES);
+		int availableWidth = LegacyAvailableWidth(clock, dpi);
+		if (availableWidth <= 0 || availableWidth > width)
+			availableWidth = width;
+		EnsureClockFonts(clock, snapshot, dpi, lineCount, height, availableWidth);
+
+		HDC windowDc = GetDC(clock->hwnd);
+		HDC memoryDc = windowDc ? CreateCompatibleDC(windowDc) : CreateCompatibleDC(nullptr);
+		if (!memoryDc)
+		{
+			if (windowDc)
+				ReleaseDC(clock->hwnd, windowDc);
+			return false;
+		}
+
+		BITMAPINFO info = {};
+		info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+		info.bmiHeader.biWidth = width;
+		info.bmiHeader.biHeight = -height;
+		info.bmiHeader.biPlanes = 1;
+		info.bmiHeader.biBitCount = 32;
+		info.bmiHeader.biCompression = BI_RGB;
+		void* pixels = nullptr;
+		HBITMAP bitmap = CreateDIBSection(memoryDc, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
+		if (!bitmap || !pixels)
+		{
+			if (bitmap)
+				DeleteObject(bitmap);
+			DeleteDC(memoryDc);
+			if (windowDc)
+				ReleaseDC(clock->hwnd, windowDc);
+			return false;
+		}
+
+		HGDIOBJ previousBitmap = SelectObject(memoryDc, bitmap);
+		size_t pixelCount = static_cast<size_t>(width) * static_cast<size_t>(height);
+		memset(pixels, 0, pixelCount * 4);
+		SetBkMode(memoryDc, TRANSPARENT);
+		SetBkColor(memoryDc, RGB(0, 0, 0));
+		SetTextColor(memoryDc, RGB(255, 255, 255));
+
+		RECT area = { 0, 0, width, height };
+		DrawLegacyLines(memoryDc, clock, snapshot, area, dpi);
+
+		COLORREF background = SampleLegacyBackground(clock->hwnd);
+		if (background == CLR_INVALID)
+			background = FallbackLegacyBackground();
+		COLORREF foreground = ResolveLegacyForeground(snapshot, background);
+		BYTE red = GetRValue(foreground);
+		BYTE green = GetGValue(foreground);
+		BYTE blue = GetBValue(foreground);
+		BYTE* pixel = static_cast<BYTE*>(pixels);
+		for (size_t index = 0; index < pixelCount; ++index, pixel += 4)
+		{
+			BYTE coverage = pixel[0];
+			if (pixel[1] > coverage)
+				coverage = pixel[1];
+			if (pixel[2] > coverage)
+				coverage = pixel[2];
+			if (coverage == 0)
+			{
+				// alpha=1 保持视觉透明，同时让分层窗口仍能接收整个矩形的鼠标消息（悬停提示与原生点击）。
+				pixel[0] = 0;
+				pixel[1] = 0;
+				pixel[2] = 0;
+				pixel[3] = 1;
+				continue;
+			}
+			pixel[0] = static_cast<BYTE>((static_cast<unsigned>(blue) * coverage) / 255);
+			pixel[1] = static_cast<BYTE>((static_cast<unsigned>(green) * coverage) / 255);
+			pixel[2] = static_cast<BYTE>((static_cast<unsigned>(red) * coverage) / 255);
+			pixel[3] = coverage;
+		}
+
+		POINT source = { 0, 0 };
+		SIZE size = { width, height };
+		BLENDFUNCTION blend = {};
+		blend.BlendOp = AC_SRC_OVER;
+		blend.SourceConstantAlpha = 255;
+		blend.AlphaFormat = AC_SRC_ALPHA;
+		BOOL updated = UpdateLayeredWindow(clock->hwnd, nullptr, nullptr, &size, memoryDc, &source, 0, &blend, ULW_ALPHA);
+		if (!updated)
+			Log(L"LEGACY-LAYERED update failed hwnd=%p err=%lu", clock->hwnd, GetLastError());
+
+		if (previousBitmap)
+			SelectObject(memoryDc, previousBitmap);
+		DeleteObject(bitmap);
+		DeleteDC(memoryDc);
+		if (windowDc)
+			ReleaseDC(clock->hwnd, windowDc);
+		return updated != FALSE;
+	}
+
+	// 逐像素透明不可用时的降级绘制；用屏幕采样色填充，避免旧实现取窗口 DC 得到白底。
+	void PaintLegacyClockGdi(LegacyClock* clock)
+	{
+		if (!clock || !clock->active || !clock->hwnd)
 			return;
 
 		SharedSnapshot snapshot = {};
@@ -892,17 +1367,19 @@ namespace
 
 		UINT dpi = GetWindowDpiSafe(clock->hwnd);
 		int lineCount = ClampInt(snapshot.lineCount, 1, CLOCKTAP_MAX_LINES);
-		EnsureClockFonts(clock, snapshot, dpi, lineCount, client.bottom - client.top);
+		int availableWidth = LegacyAvailableWidth(clock, dpi);
+		int clientWidth = client.right - client.left;
+		if (availableWidth <= 0 || availableWidth > clientWidth)
+			availableWidth = clientWidth;
+		EnsureClockFonts(clock, snapshot, dpi, lineCount, client.bottom - client.top, availableWidth);
 
 		HDC dc = GetDC(clock->hwnd);
 		if (!dc)
 			return;
 
-		// 原生过程已经画过背景；从左上角空白处取一个像素，保证深浅色、主题色、强调色都与任务栏一致。
-		COLORREF background = GetPixel(dc, 2, 2);
+		COLORREF background = SampleLegacyBackground(clock->hwnd);
 		if (background == CLR_INVALID)
 			background = GetSysColor(COLOR_3DFACE);
-
 		HBRUSH brush = CreateSolidBrush(background);
 		if (brush)
 		{
@@ -910,44 +1387,10 @@ namespace
 			DeleteObject(brush);
 		}
 
-		COLORREF foreground = snapshot.textColor != 0
-			? static_cast<COLORREF>(snapshot.textColor)
-			: TextColorForBackground(background);
-
+		COLORREF foreground = ResolveLegacyForeground(snapshot, background);
 		SetBkMode(dc, TRANSPARENT);
 		SetTextColor(dc, foreground);
-
-		int total = clock->timeHeight + (lineCount - 1) * (clock->lineGap + clock->dateHeight);
-		int top = client.top + (client.bottom - client.top - total) / 2;
-		if (top < client.top)
-			top = client.top;
-
-		int padding = ScaleForDpi(6, dpi);
-		UINT align = DT_RIGHT;
-		if (snapshot.textAlign == 1)
-			align = DT_CENTER;
-		else if (snapshot.textAlign == 2)
-			align = DT_LEFT;
-
-		int y = top;
-		for (int index = 0; index < lineCount; ++index)
-		{
-			int height = index == 0 ? clock->timeHeight : clock->dateHeight;
-			HFONT font = index == 0 ? clock->timeFont : clock->dateFont;
-			if (font)
-			{
-				RECT lineRect = { client.left + padding, y, client.right - padding, y + height };
-				HGDIOBJ previous = SelectObject(dc, font);
-				DrawTextW(dc, snapshot.lines[index], -1, &lineRect,
-					DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX | align);
-				if (previous)
-					SelectObject(dc, previous);
-			}
-			y += height;
-			if (index + 1 < lineCount)
-				y += clock->lineGap;
-		}
-
+		DrawLegacyLines(dc, clock, snapshot, client, dpi);
 		ReleaseDC(clock->hwnd, dc);
 	}
 
@@ -961,12 +1404,47 @@ namespace
 		{
 		case WM_PAINT:
 		{
+			if (clock->layered)
+			{
+				PAINTSTRUCT paint = {};
+				HDC paintDc = BeginPaint(hwnd, &paint);
+				if (paintDc)
+					EndPaint(hwnd, &paint);
+				if (!PaintLegacyClockLayered(clock))
+				{
+					clock->layeredFailed = true;
+					SetLegacyLayered(clock, false);
+					InvalidateRect(hwnd, nullptr, TRUE);
+				}
+				return 0;
+			}
+
 			LRESULT result = CallWindowProcW(clock->oldProc, hwnd, message, wParam, lParam);
-			PaintLegacyClock(clock);
+			if (clock->customActive)
+				PaintLegacyClockGdi(clock);
 			return result;
 		}
 		case WM_ERASEBKGND:
-			return 1;
+			if (clock->layered)
+				return 1;
+			break;
+		case WM_WINDOWPOSCHANGING:
+		{
+			LRESULT result = CallWindowProcW(clock->oldProc, hwnd, message, wParam, lParam);
+			WINDOWPOS* position = reinterpret_cast<WINDOWPOS*>(lParam);
+			if (clock->customActive && clock->desiredWidth > clock->originalWidth && position != nullptr
+				&& IsLegacyTrayManaged(GetParent(hwnd)))
+			{
+				// 托盘区及其余子窗口已按 extra 调整：时钟保持原生相对 x，只需把宽度设为自适应值。
+				if ((position->flags & SWP_NOSIZE) != 0)
+					position->flags &= ~static_cast<UINT>(SWP_NOSIZE);
+				position->cx = clock->desiredWidth;
+			}
+			return result;
+		}
+		case WM_SIZE:
+			clock->currentWidth = GetClockWidth(clock);
+			break;
 		case WM_TIMER:
 			if (wParam == CLOCKTAP_CLOCK_TIMER)
 			{
@@ -988,14 +1466,20 @@ namespace
 			if (clock->hidden && clock->originallyVisible)
 				ShowWindow(hwnd, SW_SHOWNOACTIVATE);
 			clock->hidden = false;
+			clock->customActive = false;
+			clock->desiredWidth = 0;
+			clock->appliedExtra = 0;
+			clock->layeredFailed = false;
+			SetLegacyLayered(clock, false);
 			InterlockedExchange(&clock->timerInstalled, 0);
-			if (clock->currentWidth != clock->originalWidth)
+			if (GetClockWidth(clock) != clock->originalWidth)
 				ResizeClock(clock, clock->originalWidth);
 
 			WNDPROC oldProc = clock->oldProc;
 			InterlockedExchangePointer(&clock->relay->target, reinterpret_cast<void*>(oldProc));
 			InterlockedExchange(&clock->active, 0);
 			clock->hwnd = nullptr;
+			clock->tray = nullptr;
 			clock->oldProc = nullptr;
 			DeleteClockFonts(clock);
 			if (GetWindowLongPtrW(hwnd, GWLP_WNDPROC) == reinterpret_cast<LONG_PTR>(clock->relay->entry))
@@ -1016,6 +1500,7 @@ namespace
 			break;
 		case WM_THEMECHANGED:
 		case WM_SETTINGCHANGE:
+			clock->layeredFailed = false;
 			UpdateLegacyClock(clock);
 			break;
 		case WM_DESTROY:
@@ -1023,6 +1508,11 @@ namespace
 			if (clock->hidden && clock->originallyVisible)
 				ShowWindow(hwnd, SW_SHOWNOACTIVATE);
 			clock->hidden = false;
+			clock->customActive = false;
+			clock->desiredWidth = 0;
+			clock->appliedExtra = 0;
+			clock->layered = false;
+			clock->layeredFailed = false;
 			InterlockedExchange(&clock->timerInstalled, 0);
 			// 保留记录，等 WM_NCDESTROY 先把消息转发给原窗口过程后再退役；
 			// 否则这里清掉 active 会让 NCDESTROY 找不到 oldProc，跳过一次清理。
@@ -1032,6 +1522,12 @@ namespace
 			LRESULT result = CallWindowProcW(clock->oldProc, hwnd, message, wParam, lParam);
 			clock->active = 0;
 			clock->hwnd = nullptr;
+			clock->tray = nullptr;
+			clock->customActive = false;
+			clock->desiredWidth = 0;
+			clock->appliedExtra = 0;
+			clock->layered = false;
+			clock->layeredFailed = false;
 			InterlockedExchangePointer(&clock->relay->target, reinterpret_cast<void*>(clock->oldProc));
 			clock->oldProc = nullptr;
 			InterlockedExchange(&clock->timerInstalled, 0);
@@ -1043,6 +1539,180 @@ namespace
 		}
 
 		return CallWindowProcW(clock->oldProc, hwnd, message, wParam, lParam);
+	}
+
+	LRESULT CALLBACK LegacyTrayWindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
+	{
+		LegacyTrayWindow* entry = FindLegacyTrayWindow(hwnd);
+		if (!entry || !entry->oldProc)
+			return DefWindowProcW(hwnd, message, wParam, lParam);
+
+		switch (message)
+		{
+		case WM_WINDOWPOSCHANGING:
+		{
+			LRESULT result = CallWindowProcW(entry->oldProc, hwnd, message, wParam, lParam);
+			WINDOWPOS* position = reinterpret_cast<WINDOWPOS*>(lParam);
+			if (position != nullptr)
+			{
+				HWND tray = nullptr;
+				if (entry->kind == 0)
+					tray = hwnd;
+				else if (entry->kind == 1)
+					tray = GetParent(hwnd);
+				else
+					tray = FindWindowExW(GetAncestor(hwnd, GA_ROOT), nullptr, L"TrayNotifyWnd", nullptr);
+				int extra = LegacyExtraForTray(tray);
+				if (extra > 0 && !IsVerticalTaskbar(hwnd))
+				{
+					if (entry->kind == 0)
+					{
+						if ((position->flags & (SWP_NOMOVE | SWP_NOSIZE)) == 0)
+						{
+							position->x -= extra;
+							position->cx += extra;
+						}
+					}
+					else if (entry->kind == 1)
+					{
+						if (entry->afterClock && (position->flags & SWP_NOMOVE) == 0)
+							position->x += extra;
+					}
+					else if ((position->flags & SWP_NOSIZE) == 0)
+					{
+						int width = position->cx - extra;
+						position->cx = width > 0 ? width : 1;
+					}
+				}
+			}
+			return result;
+		}
+		case CLOCKTAP_MSG_TRAY_UNINSTALL:
+		{
+			WNDPROC oldProc = entry->oldProc;
+			InterlockedExchangePointer(&entry->relay->target, reinterpret_cast<void*>(oldProc));
+			InterlockedExchange(&entry->active, 0);
+			entry->hwnd = nullptr;
+			entry->oldProc = nullptr;
+			if (GetWindowLongPtrW(hwnd, GWLP_WNDPROC) == reinterpret_cast<LONG_PTR>(entry->relay->entry))
+				SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(oldProc));
+			return 0;
+		}
+		case WM_NCDESTROY:
+		{
+			LRESULT result = CallWindowProcW(entry->oldProc, hwnd, message, wParam, lParam);
+			InterlockedExchangePointer(&entry->relay->target, reinterpret_cast<void*>(entry->oldProc));
+			InterlockedExchange(&entry->active, 0);
+			entry->hwnd = nullptr;
+			entry->oldProc = nullptr;
+			return result;
+		}
+		default:
+			break;
+		}
+		return CallWindowProcW(entry->oldProc, hwnd, message, wParam, lParam);
+	}
+
+	void InstallLegacyTrayWindow(HWND hwnd, int kind, bool afterClock)
+	{
+		if (!hwnd || !IsWindow(hwnd))
+			return;
+		WNDPROC oldProc = reinterpret_cast<WNDPROC>(GetWindowLongPtrW(hwnd, GWLP_WNDPROC));
+		if (!oldProc)
+			return;
+
+		CallbackRelay* relay = nullptr;
+		AcquireSRWLockExclusive(&g_trayWindowLock);
+		LONG index = -1;
+		for (LONG i = 0; i < g_trayWindowCount; ++i)
+		{
+			LegacyTrayWindow* entry = &g_trayWindows[i];
+			if (entry->active && !IsWindow(entry->hwnd))
+			{
+				entry->active = 0;
+				entry->hwnd = nullptr;
+				entry->oldProc = nullptr;
+			}
+			if (entry->active && entry->hwnd == hwnd)
+			{
+				if (kind == 1)
+					entry->afterClock = afterClock;
+				index = -2;
+				break;
+			}
+			if (!entry->active && index < 0)
+				index = i;
+		}
+		if (index != -2 && index >= 0 && g_trayWindows[index].relay
+			&& oldProc == reinterpret_cast<WNDPROC>(g_trayWindows[index].relay->entry))
+		{
+			index = -2;
+		}
+		if (index != -2 && index < 0 && g_trayWindowCount < CLOCKTAP_MAX_TRAY_WINDOWS)
+			index = g_trayWindowCount++;
+		if (index >= 0)
+		{
+			relay = CreateRelay(reinterpret_cast<void*>(LegacyTrayWindowProc), 4);
+			if (!relay)
+			{
+				ReleaseSRWLockExclusive(&g_trayWindowLock);
+				return;
+			}
+			LegacyTrayWindow* entry = &g_trayWindows[index];
+			entry->relay = relay;
+			entry->hwnd = hwnd;
+			entry->oldProc = oldProc;
+			entry->kind = kind;
+			entry->afterClock = afterClock;
+			entry->active = 1;
+		}
+		ReleaseSRWLockExclusive(&g_trayWindowLock);
+
+		if (index >= 0)
+			SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(relay->entry));
+	}
+
+	bool LegacyChildAfterClock(HWND child, HWND clock)
+	{
+		if (!child || !clock)
+			return false;
+		RECT childRect = {};
+		RECT clockRect = {};
+		if (!GetWindowRect(child, &childRect) || !GetWindowRect(clock, &clockRect))
+			return false;
+		return childRect.left + childRect.right > clockRect.left + clockRect.right;
+	}
+
+	void InstallLegacyTaskListWindows(HWND parent, int depth)
+	{
+		if (!parent || depth > 2)
+			return;
+		for (HWND child = GetWindow(parent, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
+		{
+			wchar_t className[64] = {};
+			if (GetClassNameW(child, className, _countof(className)) == 0)
+				continue;
+			bool taskList = wcscmp(className, L"MSTaskSwWClass") == 0
+				|| wcscmp(className, L"MSTaskListWClass") == 0
+				|| wcscmp(className, L"ReBarWindow32") == 0;
+			if (taskList)
+				InstallLegacyTrayWindow(child, 2, false);
+			if (wcscmp(className, L"MSTaskSwWClass") == 0)
+				InstallLegacyTaskListWindows(child, depth + 1);
+		}
+	}
+
+	void InstallLegacyTaskbarWindows(HWND taskbar, HWND tray, HWND clock)
+	{
+		if (!taskbar || !tray || !IsWindow(tray))
+			return;
+		InstallLegacyTrayWindow(tray, 0, false);
+		for (HWND child = GetWindow(tray, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
+		{
+			if (child != clock)
+				InstallLegacyTrayWindow(child, 1, LegacyChildAfterClock(child, clock));
+		}
+		InstallLegacyTaskListWindows(taskbar, 0);
 	}
 
 	void InstallLegacyClock(HWND hwnd)
@@ -1093,9 +1763,12 @@ namespace
 				return;
 			}
 			clock->hwnd = hwnd;
+			clock->tray = GetParent(hwnd);
 			clock->oldProc = oldProc;
 			clock->originalWidth = 0;
 			clock->currentWidth = 0;
+			clock->desiredWidth = 0;
+			clock->appliedExtra = 0;
 			clock->fontSize = 0;
 			clock->dpi = 0;
 			clock->fontFamily[0] = L'\0';
@@ -1105,6 +1778,14 @@ namespace
 			clock->timerInstalled = 0;
 			clock->hidden = false;
 			clock->originallyVisible = IsWindowVisible(hwnd) != FALSE;
+			clock->customActive = false;
+			clock->layered = false;
+			clock->layeredFailed = false;
+			clock->originallyLayered = false;
+			clock->originalLayeredAttributesValid = false;
+			clock->originalLayeredColorKey = 0;
+			clock->originalLayeredAlpha = 255;
+			clock->originalLayeredFlags = 0;
 			clock->active = 1;
 		}
 		ReleaseSRWLockExclusive(&g_clockLock);
@@ -1119,6 +1800,7 @@ namespace
 			g_clocks[index].currentWidth = g_clocks[index].originalWidth;
 		}
 		g_clocks[index].dpi = GetWindowDpiSafe(hwnd);
+		CaptureLegacyLayeredState(&g_clocks[index]);
 
 		SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(g_clocks[index].relay->entry));
 		// 定时器由窗口所属线程安装：这里只投递消息，等待 LegacyClockProc 处理。
@@ -1139,6 +1821,8 @@ namespace
 		HWND clock = FindWindowExW(notify ? notify : taskbar, nullptr, L"TrayClockWClass", nullptr);
 		if (!clock && notify)
 			clock = FindWindowExW(taskbar, nullptr, L"TrayClockWClass", nullptr);
+		if (notify)
+			InstallLegacyTaskbarWindows(taskbar, notify, clock);
 		if (clock)
 			InstallLegacyClock(clock);
 	}
@@ -1167,6 +1851,8 @@ namespace
 
 		HWND targets[CLOCKTAP_MAX_CLOCKS] = {};
 		int count = 0;
+		HWND trayTargets[CLOCKTAP_MAX_TRAY_WINDOWS] = {};
+		int trayCount = 0;
 
 		AcquireSRWLockExclusive(&g_clockLock);
 		for (LONG i = 0; i < g_clockCount && count < CLOCKTAP_MAX_CLOCKS; ++i)
@@ -1175,6 +1861,39 @@ namespace
 				targets[count++] = g_clocks[i].hwnd;
 		}
 		ReleaseSRWLockExclusive(&g_clockLock);
+
+		AcquireSRWLockExclusive(&g_trayWindowLock);
+		for (LONG i = 0; i < g_trayWindowCount && trayCount < CLOCKTAP_MAX_TRAY_WINDOWS; ++i)
+		{
+			if (g_trayWindows[i].active && g_trayWindows[i].hwnd != nullptr)
+				trayTargets[trayCount++] = g_trayWindows[i].hwnd;
+		}
+		ReleaseSRWLockExclusive(&g_trayWindowLock);
+
+		HWND taskbars[CLOCKTAP_MAX_CLOCKS + 8] = {};
+		int taskbarCount = 0;
+		for (int i = 0; i < count; ++i)
+		{
+			HWND root = GetAncestor(targets[i], GA_ROOT);
+			if (!root)
+				continue;
+			bool seen = false;
+			for (int j = 0; j < taskbarCount; ++j)
+				seen = seen || taskbars[j] == root;
+			if (!seen && taskbarCount < _countof(taskbars))
+				taskbars[taskbarCount++] = root;
+		}
+		for (int i = 0; i < trayCount; ++i)
+		{
+			HWND root = GetAncestor(trayTargets[i], GA_ROOT);
+			if (!root)
+				continue;
+			bool seen = false;
+			for (int j = 0; j < taskbarCount; ++j)
+				seen = seen || taskbars[j] == root;
+			if (!seen && taskbarCount < _countof(taskbars))
+				taskbars[taskbarCount++] = root;
+		}
 
 		for (int i = 0; i < count; ++i)
 		{
@@ -1192,7 +1911,26 @@ namespace
 			}
 		}
 
-		Log(L"LEGACY-UNINSTALL count=%d", count);
+		for (int i = 0; i < trayCount; ++i)
+		{
+			HWND hwnd = trayTargets[i];
+			if (!IsWindow(hwnd))
+				continue;
+			DWORD_PTR result = 0;
+			if (!SendMessageTimeoutW(hwnd, CLOCKTAP_MSG_TRAY_UNINSTALL, 0, 0,
+				SMTO_ABORTIFHUNG | SMTO_BLOCK, 2000, &result))
+			{
+				Log(L"LEGACY-TRAY-UNINSTALL timeout hwnd=%p err=%lu", hwnd, GetLastError());
+			}
+		}
+
+		for (int i = 0; i < taskbarCount; ++i)
+		{
+			if (IsWindow(taskbars[i]))
+				RelayoutLegacyTaskbar(taskbars[i]);
+		}
+
+		Log(L"LEGACY-UNINSTALL count=%d tray=%d", count, trayCount);
 	}
 
 	bool HostIsRunning()
@@ -1229,9 +1967,25 @@ namespace
 				{
 					InterlockedExchangePointer(&clock->relay->target, reinterpret_cast<void*>(clock->oldProc));
 					clock->active = 0;
+					clock->hwnd = nullptr;
+					clock->tray = nullptr;
 				}
 				pending = pending || clock->active != 0;
 			}
+			AcquireSRWLockExclusive(&g_trayWindowLock);
+			for (LONG i = 0; i < g_trayWindowCount; ++i)
+			{
+				LegacyTrayWindow* entry = &g_trayWindows[i];
+				if (entry->active && !IsWindow(entry->hwnd))
+				{
+					InterlockedExchangePointer(&entry->relay->target, reinterpret_cast<void*>(entry->oldProc));
+					entry->active = 0;
+					entry->hwnd = nullptr;
+					entry->oldProc = nullptr;
+				}
+				pending = pending || entry->active != 0;
+			}
+			ReleaseSRWLockExclusive(&g_trayWindowLock);
 			if (pending)
 				Sleep(100);
 		} while (pending);
