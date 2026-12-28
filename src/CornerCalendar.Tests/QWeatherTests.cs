@@ -159,14 +159,17 @@ public sealed class QWeatherTests
 
         Assert.NotNull(weather);
         Assert.NotNull(weather.Hourly);
-        Assert.Equal(2, weather.Hourly!.Count);
-        Assert.Equal(new DateTime(2024, 8, 11, 11, 0, 0), weather.Hourly[0].Time);
-        Assert.Equal(31.12, weather.Hourly[0].Temperature, 3);
-        Assert.Equal(34.31, weather.Hourly[0].FeelsLikeTemperature, 3);
-        Assert.Equal(new DateTime(2024, 8, 11, 12, 0, 0), weather.Hourly[1].Time);
-        Assert.Equal(30.5, weather.Hourly[1].Temperature, 3);
-        Assert.Equal(33.8, weather.Hourly[1].FeelsLikeTemperature, 3);
-        Assert.Equal(new DateTime(2024, 8, 11, 11, 0, 0), weather.HourlyReferenceTime);
+        Assert.Equal(3, weather.Hourly!.Count);
+        Assert.Equal(new DateTime(2024, 8, 11, 10, 0, 0), weather.Hourly[0].Time);
+        Assert.Equal(31.71, weather.Hourly[0].Temperature, 3);
+        Assert.Equal(33.64, weather.Hourly[0].FeelsLikeTemperature, 3);
+        Assert.Equal(new DateTime(2024, 8, 11, 11, 0, 0), weather.Hourly[1].Time);
+        Assert.Equal(31.12, weather.Hourly[1].Temperature, 3);
+        Assert.Equal(34.31, weather.Hourly[1].FeelsLikeTemperature, 3);
+        Assert.Equal(new DateTime(2024, 8, 11, 12, 0, 0), weather.Hourly[2].Time);
+        Assert.Equal(30.5, weather.Hourly[2].Temperature, 3);
+        Assert.Equal(33.8, weather.Hourly[2].FeelsLikeTemperature, 3);
+        Assert.Equal(new DateTime(2024, 8, 11, 10, 0, 0), weather.HourlyReferenceTime);
     }
 
     [Fact]

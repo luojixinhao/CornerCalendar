@@ -41,9 +41,26 @@ public partial class WeatherForecastWindow : Window
         IReadOnlyList<WeatherHourlyPoint> hourly = weather.Hourly ?? Array.Empty<WeatherHourlyPoint>();
         TrendLegend.Visibility = hourly.Count >= 2 ? Visibility.Visible : Visibility.Collapsed;
         TrendChart.SetPoints(hourly, weather.HourlyReferenceTime);
-        ForecastItems.ItemsSource = weather.Forecast
-            .Where(day => day.Date.Date > DateTime.Today)
-            .Take(7)
+        DateTime today = DateTime.Today;
+        List<WeatherForecastDay> allDays = weather.Forecast
+            .Where(day => day.Date.Date >= today.AddDays(-7) && day.Date.Date <= today.AddDays(7))
+            .GroupBy(day => day.Date.Date)
+            .Select(group => group.First())
+            .OrderBy(day => day.Date)
+            .Take(15)
+            .ToList();
+        List<WeatherForecastDay> forecastDays = allDays
+            .Where(day => day.Date.Date >= today)
+            .Take(8)
+            .ToList();
+        int pastDayCount = allDays.Count(day => day.Date.Date < today);
+        int futureDayCount = forecastDays.Count(day => day.Date.Date > today);
+        DailyTrendTitle.Text = pastDayCount > 0
+            ? $"过去{pastDayCount}天 · 未来{futureDayCount}天"
+            : $"未来{futureDayCount}天";
+        DailyTrendLegend.Visibility = allDays.Count >= 2 ? Visibility.Visible : Visibility.Collapsed;
+        DailyTrendChart.SetDays(allDays);
+        ForecastItems.ItemsSource = forecastDays
             .Select(day => new ForecastDisplayItem(
                 day,
                 WeatherIconFactory.Create(day.IconKind, day.ProviderIconCode, 34)))
@@ -70,7 +87,13 @@ public partial class WeatherForecastWindow : Window
 
         public ForecastDisplayItem(WeatherForecastDay day, FrameworkElement icon)
         {
-            DateLabel = $"{day.Date.Day}日 {GetWeekday(day.Date)}";
+            DateTime date = day.Date.Date;
+            string dayLabel = date == DateTime.Today
+                ? "今天"
+                : date == DateTime.Today.AddDays(1)
+                    ? "明天"
+                    : $"{date.Day}日";
+            DateLabel = $"{dayLabel} {GetWeekday(date)}";
             Icon = icon;
             Description = day.Description;
             TemperatureRange = $"{day.MinTemperature:F0}° / {day.MaxTemperature:F0}°";

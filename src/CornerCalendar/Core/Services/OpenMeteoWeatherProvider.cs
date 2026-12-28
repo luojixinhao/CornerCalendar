@@ -60,7 +60,7 @@ internal sealed class OpenMeteoWeatherProvider : IWeatherProvider
             "relative_humidity_2m_max,relative_humidity_2m_min,cloud_cover_max,visibility_mean," +
             "precipitation_probability_max,wind_speed_10m_max,precipitation_sum,uv_index_max,sunrise,sunset" +
             "&hourly=temperature_2m,apparent_temperature" +
-            "&forecast_days=8&past_hours=24&forecast_hours=25&timezone=auto";
+            "&past_days=7&forecast_days=8&past_hours=24&forecast_hours=25&timezone=auto";
 
         using JsonDocument document = await WeatherHttpClient.GetJsonAsync(url, cancellationToken);
         JsonElement current = document.RootElement.GetProperty("current");
@@ -126,7 +126,7 @@ internal sealed class OpenMeteoWeatherProvider : IWeatherProvider
         JsonElement uvIndexes = daily.GetProperty("uv_index_max");
         JsonElement sunrises = daily.GetProperty("sunrise");
         JsonElement sunsets = daily.GetProperty("sunset");
-        int count = Math.Min(8, dates.GetArrayLength());
+        int count = Math.Min(15, dates.GetArrayLength());
         List<WeatherForecastDay> forecast = new(count);
 
         for (int index = 0; index < count; index++)

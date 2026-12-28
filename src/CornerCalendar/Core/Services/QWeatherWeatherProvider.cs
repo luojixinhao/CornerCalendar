@@ -123,7 +123,7 @@ internal sealed class QWeatherWeatherProvider : IWeatherProvider
             "?localTime=true&lang=zh&days=8";
         string hourlyUrl =
             $"{baseUrl}/weather/v1/hourly/{FormatCoordinate(latitude)}/{FormatCoordinate(longitude)}" +
-            "?localTime=true&lang=zh&hours=25";
+            "?localTime=true&lang=zh&hours=24";
 
         Task<JsonDocument> currentTask = WeatherHttpClient.GetJsonAsync(
             currentUrl,
@@ -252,16 +252,33 @@ internal sealed class QWeatherWeatherProvider : IWeatherProvider
 
         int conditionCode = (int)Number(current, "condition", "code");
         string description = Text(current, "未知", "condition", "text");
+        double temperature = Number(current, "temperature", "value");
+        double feelsLikeTemperature = Number(current, "feelsLike", "value");
         (string mappedDescription, WeatherIconKind iconKind) = MapCondition(conditionCode, description);
         List<WeatherForecastDay> forecast = ParseForecast(dailyRoot, mappedDescription, conditionCode);
         List<WeatherHourlyPoint> hourly = ParseHourly(hourlyRoot);
 
+        // 和风小时预报从下一个整点开始，当前小时用实时天气补齐，避免曲线“现在”落后一小时且与主面板不一致。
+        DateTime referenceTime;
+        if (hourly.Count > 0)
+        {
+            hourly.Sort((left, right) => left.Time.CompareTo(right.Time));
+            referenceTime = hourly[0].Time.AddHours(-1);
+        }
+        else
+        {
+            DateTime now = DateTime.Now;
+            referenceTime = new DateTime(now.Year, now.Month, now.Day, now.Hour, 0, 0);
+        }
+        hourly.RemoveAll(point => point.Time == referenceTime);
+        hourly.Insert(0, new WeatherHourlyPoint(referenceTime, temperature, feelsLikeTemperature));
+
         return new WeatherInfo(
             city,
-            Number(current, "temperature", "value"),
+            temperature,
             mappedDescription,
             iconKind,
-            Number(current, "feelsLike", "value"),
+            feelsLikeTemperature,
             Percent(Number(current, "humidity")),
             Number(current, "wind", "speed", "value") * 3.6,
             Number(current, "precipitation", "amount", "value"),
@@ -272,7 +289,7 @@ internal sealed class QWeatherWeatherProvider : IWeatherProvider
             forecast,
             ToProviderIconCode(conditionCode),
             hourly,
-            hourly.Count > 0 ? hourly[0].Time : null);
+            referenceTime);
     }
 
     internal static List<WeatherHourlyPoint> ParseHourly(JsonElement hourlyRoot)
@@ -288,7 +305,7 @@ internal sealed class QWeatherWeatherProvider : IWeatherProvider
 
         foreach (JsonElement hour in hours.EnumerateArray())
         {
-            if (hourly.Count >= 25)
+            if (hourly.Count >= 24)
                 break;
 
             DateTime? time = ParseDate(Text(hour, string.Empty, "forecastTime"));

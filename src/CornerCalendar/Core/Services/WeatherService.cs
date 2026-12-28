@@ -142,18 +142,28 @@ public static class WeatherService
             WeatherInfo? weather = await provider.GetWeatherAsync(location, cancellationToken);
             if (weather != null)
             {
-                if (provider.Kind == WeatherProviderKind.QWeather
-                    && !WeatherHourlyHistoryService.HasPastCoverage(cacheKey, weather))
+                weather = ApplyCurrentObservation(weather);
+                bool needsHourlySeed = provider.Kind == WeatherProviderKind.QWeather
+                    && !WeatherHourlyHistoryService.HasPastCoverage(cacheKey, weather);
+                bool needsDailySeed = provider.Kind == WeatherProviderKind.QWeather
+                    && !WeatherDailyHistoryService.HasPastCoverage(cacheKey, weather);
+                if (needsHourlySeed || needsDailySeed)
                 {
-                    IReadOnlyList<WeatherHourlyPoint>? seed = await TryFetchHourlyHistorySeedAsync(
+                    WeatherInfo? seedWeather = await TryFetchOpenMeteoSeedAsync(
                         location,
                         openMeteoApiUrl,
                         cancellationToken);
-                    if (seed is { Count: > 0 })
-                        WeatherHourlyHistoryService.AddSeed(cacheKey, seed);
+                    if (seedWeather != null)
+                    {
+                        if (needsHourlySeed && seedWeather.Hourly is { Count: > 0 })
+                            WeatherHourlyHistoryService.AddSeed(cacheKey, seedWeather.Hourly);
+                        if (needsDailySeed && seedWeather.Forecast.Count > 0)
+                            WeatherDailyHistoryService.AddSeed(cacheKey, seedWeather.Forecast);
+                    }
                 }
 
                 weather = WeatherHourlyHistoryService.Apply(cacheKey, weather);
+                weather = WeatherDailyHistoryService.Apply(cacheKey, weather);
                 SaveCachedWeather(cacheKey, weather);
             }
 
@@ -174,7 +184,34 @@ public static class WeatherService
         }
     }
 
-    private static async Task<IReadOnlyList<WeatherHourlyPoint>?> TryFetchHourlyHistorySeedAsync(
+    internal static WeatherInfo ApplyCurrentObservation(WeatherInfo weather)
+    {
+        if (weather.HourlyReferenceTime is not DateTime referenceTime)
+            return weather;
+
+        DateTime currentHour = new(
+            referenceTime.Year,
+            referenceTime.Month,
+            referenceTime.Day,
+            referenceTime.Hour,
+            0,
+            0);
+        List<WeatherHourlyPoint> hourly = weather.Hourly?.ToList() ?? new List<WeatherHourlyPoint>();
+        hourly.RemoveAll(point => point.Time == currentHour);
+        hourly.Add(new WeatherHourlyPoint(
+            currentHour,
+            weather.Temperature,
+            weather.FeelsLikeTemperature));
+        hourly.Sort((left, right) => left.Time.CompareTo(right.Time));
+
+        return weather with
+        {
+            Hourly = hourly,
+            HourlyReferenceTime = currentHour
+        };
+    }
+
+    private static async Task<WeatherInfo?> TryFetchOpenMeteoSeedAsync(
         WeatherLocation location,
         string? openMeteoApiUrl,
         CancellationToken cancellationToken)
@@ -182,8 +219,7 @@ public static class WeatherService
         try
         {
             OpenMeteoWeatherProvider openMeteo = new(openMeteoApiUrl);
-            WeatherInfo? seedWeather = await openMeteo.GetWeatherAsync(location, cancellationToken);
-            return seedWeather?.Hourly is { Count: > 0 } ? seedWeather.Hourly : null;
+            return await openMeteo.GetWeatherAsync(location, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -192,7 +228,7 @@ public static class WeatherService
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine(
-                $"CornerCalendar: Failed to seed hourly history from Open-Meteo: {ex.Message}");
+                $"CornerCalendar: Failed to seed weather history from Open-Meteo: {ex.Message}");
             return null;
         }
     }

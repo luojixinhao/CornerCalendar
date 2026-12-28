@@ -36,6 +36,74 @@ public sealed class WeatherRefreshTests
         Assert.Null(weather.HourlyReferenceTime);
     }
 
+    [Fact]
+    public void 当前小时曲线使用实时天气覆盖同时间预报()
+    {
+        DateTime currentHour = new(2026, 12, 28, 22, 0, 0);
+        WeatherInfo weather = new(
+            "淡水",
+            9.51,
+            "多云",
+            WeatherIconKind.Cloudy,
+            6.67,
+            60,
+            8,
+            0,
+            40,
+            1.0,
+            10.0,
+            20000,
+            Array.Empty<WeatherForecastDay>(),
+            null,
+            new[]
+            {
+                new WeatherHourlyPoint(currentHour, 12.47, 10.31),
+                new WeatherHourlyPoint(currentHour.AddHours(1), 13.36, 11.21)
+            },
+            currentHour);
+
+        WeatherInfo updated = WeatherService.ApplyCurrentObservation(weather);
+
+        Assert.NotNull(updated.Hourly);
+        Assert.Equal(2, updated.Hourly!.Count);
+        Assert.Equal(currentHour, updated.Hourly[0].Time);
+        Assert.Equal(9.51, updated.Hourly[0].Temperature, 3);
+        Assert.Equal(6.67, updated.Hourly[0].FeelsLikeTemperature, 3);
+        Assert.Equal(13.36, updated.Hourly[1].Temperature, 3);
+        Assert.Equal(currentHour, updated.HourlyReferenceTime);
+    }
+
+    [Fact]
+    public void 当前小时缺失时用实时天气补齐曲线起点()
+    {
+        DateTime currentHour = new(2026, 12, 28, 22, 0, 0);
+        WeatherInfo weather = new(
+            "淡水",
+            9.51,
+            "多云",
+            WeatherIconKind.Cloudy,
+            6.67,
+            60,
+            8,
+            0,
+            40,
+            1.0,
+            10.0,
+            20000,
+            Array.Empty<WeatherForecastDay>(),
+            null,
+            new[] { new WeatherHourlyPoint(currentHour.AddHours(1), 13.36, 11.21) },
+            currentHour);
+
+        WeatherInfo updated = WeatherService.ApplyCurrentObservation(weather);
+
+        Assert.NotNull(updated.Hourly);
+        Assert.Equal(2, updated.Hourly!.Count);
+        Assert.Equal(currentHour, updated.Hourly[0].Time);
+        Assert.Equal(9.51, updated.Hourly[0].Temperature, 3);
+        Assert.Equal(13.36, updated.Hourly[1].Temperature, 3);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(5)]
