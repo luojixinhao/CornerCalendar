@@ -33,11 +33,14 @@ public partial class WeatherForecastWindow : Window
     }
 
     /// <summary>
-    /// 仅刷新城市与七天预报数据，不改变窗口可见性和位置（主窗口切换城市时联动用）。
+    /// 仅刷新城市、趋势曲线与七天预报数据，不改变窗口可见性和位置（主窗口切换城市时联动用）。
     /// </summary>
     public void UpdateForecast(WeatherInfo weather)
     {
         CityText.Text = weather.City;
+        IReadOnlyList<WeatherHourlyPoint> hourly = weather.Hourly ?? Array.Empty<WeatherHourlyPoint>();
+        TrendLegend.Visibility = hourly.Count >= 2 ? Visibility.Visible : Visibility.Collapsed;
+        TrendChart.SetPoints(hourly, weather.HourlyReferenceTime);
         ForecastItems.ItemsSource = weather.Forecast
             .Where(day => day.Date.Date > DateTime.Today)
             .Take(7)

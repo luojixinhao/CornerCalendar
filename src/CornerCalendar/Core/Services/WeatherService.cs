@@ -36,8 +36,8 @@ public static class WeatherService
         int refreshMinutes = DefaultWeatherRefreshMinutes,
         bool forceRefresh = false)
     {
-        IWeatherProvider provider = WeatherProviderFactory.Create(
-            providerOptions ?? WeatherProviderOptions.Default);
+        WeatherProviderOptions options = providerOptions ?? WeatherProviderOptions.Default;
+        IWeatherProvider provider = WeatherProviderFactory.Create(options);
         string cacheKey = BuildCacheKey(provider.CacheIdentity, location);
         TimeSpan cacheLifetime = GetCacheLifetime(refreshMinutes);
         CachedWeather? cached = GetCachedWeather(cacheKey);
@@ -50,6 +50,7 @@ public static class WeatherService
                     location,
                     cacheKey,
                     refreshMinutes,
+                    options.ApiUrl,
                     CancellationToken.None,
                     force: true);
             }
@@ -62,6 +63,7 @@ public static class WeatherService
             location,
             cacheKey,
             refreshMinutes,
+            options.ApiUrl,
             cancellationToken,
             force: true);
     }
@@ -75,8 +77,8 @@ public static class WeatherService
         int refreshMinutes = DefaultWeatherRefreshMinutes,
         CancellationToken cancellationToken = default)
     {
-        IWeatherProvider provider = WeatherProviderFactory.Create(
-            providerOptions ?? WeatherProviderOptions.Default);
+        WeatherProviderOptions options = providerOptions ?? WeatherProviderOptions.Default;
+        IWeatherProvider provider = WeatherProviderFactory.Create(options);
         Dictionary<string, WeatherLocation> uniqueLocations = new(StringComparer.OrdinalIgnoreCase);
         foreach (WeatherLocation location in locations)
         {
@@ -91,6 +93,7 @@ public static class WeatherService
                 pair.Value,
                 pair.Key,
                 refreshMinutes,
+                options.ApiUrl,
                 cancellationToken,
                 force: true))
             .ToArray();
@@ -103,6 +106,7 @@ public static class WeatherService
         WeatherLocation location,
         string cacheKey,
         int refreshMinutes,
+        string? openMeteoApiUrl,
         CancellationToken cancellationToken,
         bool force)
     {
@@ -113,6 +117,7 @@ public static class WeatherService
                 location,
                 cacheKey,
                 refreshMinutes,
+                openMeteoApiUrl,
                 cancellationToken,
                 force));
     }
@@ -122,6 +127,7 @@ public static class WeatherService
         WeatherLocation location,
         string cacheKey,
         int refreshMinutes,
+        string? openMeteoApiUrl,
         CancellationToken cancellationToken,
         bool force)
     {
@@ -135,7 +141,21 @@ public static class WeatherService
 
             WeatherInfo? weather = await provider.GetWeatherAsync(location, cancellationToken);
             if (weather != null)
+            {
+                if (provider.Kind == WeatherProviderKind.QWeather
+                    && !WeatherHourlyHistoryService.HasPastCoverage(cacheKey, weather))
+                {
+                    IReadOnlyList<WeatherHourlyPoint>? seed = await TryFetchHourlyHistorySeedAsync(
+                        location,
+                        openMeteoApiUrl,
+                        cancellationToken);
+                    if (seed is { Count: > 0 })
+                        WeatherHourlyHistoryService.AddSeed(cacheKey, seed);
+                }
+
+                weather = WeatherHourlyHistoryService.Apply(cacheKey, weather);
                 SaveCachedWeather(cacheKey, weather);
+            }
 
             return weather;
         }
@@ -151,6 +171,29 @@ public static class WeatherService
         finally
         {
             RefreshTasks.TryRemove(cacheKey, out _);
+        }
+    }
+
+    private static async Task<IReadOnlyList<WeatherHourlyPoint>?> TryFetchHourlyHistorySeedAsync(
+        WeatherLocation location,
+        string? openMeteoApiUrl,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            OpenMeteoWeatherProvider openMeteo = new(openMeteoApiUrl);
+            WeatherInfo? seedWeather = await openMeteo.GetWeatherAsync(location, cancellationToken);
+            return seedWeather?.Hourly is { Count: > 0 } ? seedWeather.Hourly : null;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine(
+                $"CornerCalendar: Failed to seed hourly history from Open-Meteo: {ex.Message}");
+            return null;
         }
     }
 

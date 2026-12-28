@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:CornerCalendar.Views.Controls"
         Title="CornerCalendar"
-        Width="486" SizeToContent="Height"
+        Width="680" SizeToContent="Height"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
@@ -80,7 +80,7 @@
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" MinWidth="110" />
+                        <ColumnDefinition Width="*" MinWidth="80" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
@@ -130,9 +130,6 @@
                                    Margin="0,2,0,0">
                             <Run x:Name="WeatherConditionRun"
                                  Text="加载中..." />
-                            <Run Text=" ｜ 体感 " />
-                            <Run x:Name="WeatherFeelsLikeRun"
-                                 Text="--°" />
                         </TextBlock>
                     </StackPanel>
 
@@ -169,51 +166,149 @@
                             </Button>
                         </StackPanel>
 
-                        <Grid x:Name="WeatherMetricsGrid" Grid.Column="2" Grid.Row="1"
-                              Margin="8,0,4,0" VerticalAlignment="Center"
+                        <Grid x:Name="WeatherMetricsPanel" Grid.Column="2" Grid.Row="1"
+                              Margin="10,0,10,0" VerticalAlignment="Center"
                               HorizontalAlignment="Left">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
 
-                            <TextBlock Grid.Row="0" Grid.Column="0" Text="降水"
-                                       FontSize="{DynamicResource FontSizeWeatherMetric}"
-                                       Foreground="{DynamicResource TextSecondaryBrush}" />
-                            <TextBlock Grid.Row="0" Grid.Column="1" Margin="6,0,0,0"
-                                       HorizontalAlignment="Right"
-                                       FontSize="{DynamicResource FontSizeWeatherMetric}">
-                                <Run x:Name="WeatherPrecipitationRun"
-                                     Text="--%"
-                                     Foreground="{DynamicResource TodayAccentBrush}" />
-                            </TextBlock>
+                            <Grid Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="最高"
+                                           VerticalAlignment="Center"
+                                           FontSize="{DynamicResource FontSizeFootnote}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                                <TextBlock Grid.Row="0" Grid.Column="1" Margin="6,0,0,0"
+                                           HorizontalAlignment="Right"
+                                           FontSize="{DynamicResource FontSizeWeatherMetric}">
+                                    <Run x:Name="WeatherMaxTemperatureRun"
+                                         Text="--°"
+                                         Foreground="{DynamicResource TextSecondaryBrush}" />
+                                </TextBlock>
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="最低" Margin="0,1,0,0"
+                                           VerticalAlignment="Center"
+                                           FontSize="{DynamicResource FontSizeFootnote}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                                <TextBlock Grid.Row="1" Grid.Column="1" Margin="6,1,0,0"
+                                           HorizontalAlignment="Right"
+                                           FontSize="{DynamicResource FontSizeWeatherMetric}">
+                                    <Run x:Name="WeatherMinTemperatureRun"
+                                         Text="--°"
+                                         Foreground="{DynamicResource TextSecondaryBrush}" />
+                                </TextBlock>
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="体感" Margin="0,1,0,0"
+                                           VerticalAlignment="Center"
+                                           FontSize="{DynamicResource FontSizeFootnote}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                                <TextBlock Grid.Row="2" Grid.Column="1" Margin="6,1,0,0"
+                                           HorizontalAlignment="Right"
+                                           FontSize="{DynamicResource FontSizeWeatherMetric}">
+                                    <Run x:Name="WeatherFeelsLikeRun"
+                                         Text="--°"
+                                         Foreground="{DynamicResource TextSecondaryBrush}" />
+                                </TextBlock>
+                            </Grid>
 
-                            <TextBlock Grid.Row="1" Grid.Column="0" Text="风速" Margin="0,1,0,0"
-                                       FontSize="{DynamicResource FontSizeWeatherMetric}"
-                                       Foreground="{DynamicResource TextSecondaryBrush}" />
-                            <TextBlock Grid.Row="1" Grid.Column="1" Margin="6,1,0,0"
-                                       HorizontalAlignment="Right"
-                                       FontSize="{DynamicResource FontSizeWeatherMetric}">
-                                <Run x:Name="WeatherWindRun"
-                                     Text="-- km/h"
-                                     Foreground="{DynamicResource TextSecondaryBrush}" />
-                            </TextBlock>
+                            <Grid Grid.Column="1" VerticalAlignment="Center" Margin="0,0,14,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="降水概率"
+                                           VerticalAlignment="Center"
+                                           FontSize="{DynamicResource FontSizeFootnote}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                                <TextBlock Grid.Row="0" Grid.Column="1" Margin="6,0,0,0"
+                                           HorizontalAlignment="Right"
+                                           FontSize="{DynamicResource FontSizeWeatherMetric}">
+                                    <Run x:Name="WeatherPrecipitationRun"
+                                         Text="--%"
+                                         Foreground="{DynamicResource TodayAccentBrush}" />
+                                </TextBlock>
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="风速" Margin="0,1,0,0"
+                                           VerticalAlignment="Center"
+                                           FontSize="{DynamicResource FontSizeFootnote}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                                <TextBlock Grid.Row="1" Grid.Column="1" Margin="6,1,0,0"
+                                           HorizontalAlignment="Right"
+                                           FontSize="{DynamicResource FontSizeWeatherMetric}">
+                                    <Run x:Name="WeatherWindRun"
+                                         Text="-- km/h"
+                                         Foreground="{DynamicResource TextSecondaryBrush}" />
+                                </TextBlock>
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="湿度" Margin="0,1,0,0"
+                                           VerticalAlignment="Center"
+                                           FontSize="{DynamicResource FontSizeFootnote}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                                <TextBlock Grid.Row="2" Grid.Column="1" Margin="6,1,0,0"
+                                           HorizontalAlignment="Right"
+                                           FontSize="{DynamicResource FontSizeWeatherMetric}">
+                                    <Run x:Name="WeatherHumidityRun"
+                                         Text="--%"
+                                         Foreground="{DynamicResource WeatherHumidityBrush}" />
+                                </TextBlock>
+                            </Grid>
 
-                            <TextBlock Grid.Row="2" Grid.Column="0" Text="湿度" Margin="0,1,0,0"
-                                       FontSize="{DynamicResource FontSizeWeatherMetric}"
-                                       Foreground="{DynamicResource TextSecondaryBrush}" />
-                            <TextBlock Grid.Row="2" Grid.Column="1" Margin="6,1,0,0"
-                                       HorizontalAlignment="Right"
-                                       FontSize="{DynamicResource FontSizeWeatherMetric}">
-                                <Run x:Name="WeatherHumidityRun"
-                                     Text="--%"
-                                     Foreground="{DynamicResource WeatherHumidityBrush}" />
-                            </TextBlock>
+                            <Grid Grid.Column="2" VerticalAlignment="Center">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="紫外线"
+                                           VerticalAlignment="Center"
+                                           FontSize="{DynamicResource FontSizeFootnote}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                                <TextBlock Grid.Row="0" Grid.Column="1" Margin="6,0,0,0"
+                                           HorizontalAlignment="Right"
+                                           FontSize="{DynamicResource FontSizeWeatherMetric}">
+                                    <Run x:Name="WeatherUltravioletRun"
+                                         Text="--"
+                                         Foreground="{DynamicResource TextPrimaryBrush}" />
+                                </TextBlock>
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="云量" Margin="0,1,0,0"
+                                           VerticalAlignment="Center"
+                                           FontSize="{DynamicResource FontSizeFootnote}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                                <TextBlock Grid.Row="1" Grid.Column="1" Margin="6,1,0,0"
+                                           HorizontalAlignment="Right"
+                                           FontSize="{DynamicResource FontSizeWeatherMetric}">
+                                    <Run x:Name="WeatherCloudCoverRun"
+                                         Text="--%"
+                                         Foreground="{DynamicResource TextPrimaryBrush}" />
+                                </TextBlock>
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="能见度" Margin="0,1,0,0"
+                                           VerticalAlignment="Center"
+                                           FontSize="{DynamicResource FontSizeFootnote}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                                <TextBlock Grid.Row="2" Grid.Column="1" Margin="6,1,0,0"
+                                           HorizontalAlignment="Right"
+                                           FontSize="{DynamicResource FontSizeWeatherMetric}">
+                                    <Run x:Name="WeatherVisibilityRun"
+                                         Text="-- km"
+                                         Foreground="{DynamicResource TextPrimaryBrush}" />
+                                </TextBlock>
+                            </Grid>
                         </Grid>
 
                     <Viewbox Grid.Column="3" Grid.RowSpan="2" Width="85" Height="85" Stretch="Uniform"

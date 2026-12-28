@@ -28,7 +28,7 @@ public partial class PopupWindow : Window
     private readonly List<WeatherLocation> _weatherLocations;
     private CancellationTokenSource? _weatherLoadCts;
     private int _weatherIndex;
-    private bool _pendingForecastOpen;    // 天气加载中用户点击了天气区：数据到达后立即打开七天天气窗口
+    private bool _pendingForecastOpen;    // 天气加载中用户点击了天气区：数据到达后立即打开天气趋势窗口
     private readonly DispatcherTimer _clockTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _dayChangeTimer;
     private readonly DispatcherTimer _focusLossTimer = new() { Interval = FocusLossHideDelay };
@@ -333,14 +333,14 @@ public partial class PopupWindow : Window
 
     private void UpdateWeatherSummaryFont()
     {
-        if (WeatherSummaryText is null || WeatherConditionRun is null || WeatherFeelsLikeRun is null)
+        if (WeatherSummaryText is null || WeatherConditionRun is null)
             return;
 
         double availableWidth = WeatherSummaryText.ActualWidth;
         if (double.IsNaN(availableWidth) || double.IsInfinity(availableWidth) || availableWidth <= 0)
             return;
 
-        string summaryText = $"{WeatherConditionRun.Text} ｜ 体感 {WeatherFeelsLikeRun.Text}";
+        string summaryText = WeatherConditionRun.Text;
         double baseFontSize = TryFindResource("FontSizeFootnote") is double footnoteSize
             ? footnoteSize
             : 10;
@@ -476,10 +476,14 @@ public partial class PopupWindow : Window
             WeatherForecastDay? today = weather.Forecast
                 .FirstOrDefault(day => day.Date.Date == DateTime.Today);
             SetWeatherSummary(weather, today);
+            string temperatureSummary = today == null
+                ? $"温度：当前 {weather.Temperature:F0}°，体感 {weather.FeelsLikeTemperature:F0}°\n"
+                : $"温度：当前 {weather.Temperature:F0}°，体感 {weather.FeelsLikeTemperature:F0}°，" +
+                  $"最高 {today.MaxTemperature:F0}°，最低 {today.MinTemperature:F0}°\n";
             WeatherSection.ToolTip =
                 $"{weather.City}\n" +
                 $"天气：{weather.Description}\n" +
-                $"温度：当前 {weather.Temperature:F0}°，体感 {weather.FeelsLikeTemperature:F0}°\n" +
+                temperatureSummary +
                 $"湿度：{weather.RelativeHumidity:F0}%\n" +
                 $"云量：{weather.CloudCover:F0}%\n" +
                 $"风速：{weather.WindSpeed:F0} km/h\n" +
@@ -487,7 +491,7 @@ public partial class PopupWindow : Window
                 $"紫外线：{weather.UvIndex:F1}\n" +
                 $"能见度：{weather.Visibility / 1000:F1} km\n" +
                 $"日出日落：{today?.Sunrise ?? "--:--"} / {today?.Sunset ?? "--:--"}\n" +
-                "点击查看未来七天天气";
+                "点击查看天气趋势";
             SyncWeatherForecastWindow(weather);
         }
         catch (OperationCanceledException)
@@ -506,7 +510,7 @@ public partial class PopupWindow : Window
     }
 
     /// <summary>
-    /// 天气数据到达后同步七天天气窗口：已打开则刷新为当前城市；有待打开请求则立即打开。
+    /// 天气数据到达后同步天气趋势窗口：已打开则刷新为当前城市；有待打开请求则立即打开。
     /// </summary>
     private void SyncWeatherForecastWindow(WeatherInfo weather)
     {
@@ -722,7 +726,7 @@ public partial class PopupWindow : Window
     private const double MainWindowScale = 1.3;
 
     /// <summary>标准主面板的窗口宽度与根缩放；大号主面板在此基础上按比例整体放大。</summary>
-    private const double BasePopupWidth = 486;
+    private const double BasePopupWidth = 680;
     private const double BaseRootScale = 1.1;
     private const double LargePanelFactor = 1.2;
 
@@ -750,6 +754,7 @@ public partial class PopupWindow : Window
             Resources[key] = baseSize * MainWindowScale * scale;
         }
 
+        WeatherMetricsPanel.InvalidateMeasure();
         UpdateWeatherLayout();
     }
 
@@ -813,7 +818,14 @@ public partial class PopupWindow : Window
             WeatherPrecipitationRun.Text = "--%";
             WeatherWindRun.Text = "-- km/h";
             WeatherFeelsLikeRun.Text = "--°";
+            WeatherFeelsLikeRun.SetResourceReference(
+                System.Windows.Documents.TextElement.ForegroundProperty,
+                "TextSecondaryBrush");
             WeatherHumidityRun.Text = "--%";
+            WeatherUltravioletRun.Text = "--";
+            WeatherCloudCoverRun.Text = "--%";
+            WeatherVisibilityRun.Text = "-- km";
+            SetWeatherTemperatureRange(null);
             UpdateWeatherSummaryFont();
             return;
         }
@@ -828,10 +840,41 @@ public partial class PopupWindow : Window
         WeatherWindRun.Text = $"{weather.WindSpeed:F0} km/h";
         WeatherFeelsLikeRun.Text = $"{weather.FeelsLikeTemperature:F0}°";
         WeatherHumidityRun.Text = $"{weather.RelativeHumidity:F0}%";
+        WeatherUltravioletRun.Text = $"{weather.UvIndex:F1}";
+        WeatherCloudCoverRun.Text = $"{weather.CloudCover:F0}%";
+        WeatherVisibilityRun.Text = weather.Visibility > 0
+            ? $"{weather.Visibility / 1000:F1} km"
+            : "-- km";
         WeatherFeelsLikeRun.SetResourceReference(
             System.Windows.Documents.TextElement.ForegroundProperty,
             GetTemperatureBrushKey(weather.FeelsLikeTemperature));
+        SetWeatherTemperatureRange(today);
         UpdateWeatherSummaryFont();
+    }
+
+    private void SetWeatherTemperatureRange(WeatherForecastDay? today)
+    {
+        if (today == null)
+        {
+            WeatherMaxTemperatureRun.Text = "--°";
+            WeatherMinTemperatureRun.Text = "--°";
+            WeatherMaxTemperatureRun.SetResourceReference(
+                System.Windows.Documents.TextElement.ForegroundProperty,
+                "TextSecondaryBrush");
+            WeatherMinTemperatureRun.SetResourceReference(
+                System.Windows.Documents.TextElement.ForegroundProperty,
+                "TextSecondaryBrush");
+            return;
+        }
+
+        WeatherMaxTemperatureRun.Text = $"{today.MaxTemperature:F0}°";
+        WeatherMaxTemperatureRun.SetResourceReference(
+            System.Windows.Documents.TextElement.ForegroundProperty,
+            GetTemperatureBrushKey(today.MaxTemperature));
+        WeatherMinTemperatureRun.Text = $"{today.MinTemperature:F0}°";
+        WeatherMinTemperatureRun.SetResourceReference(
+            System.Windows.Documents.TextElement.ForegroundProperty,
+            GetTemperatureBrushKey(today.MinTemperature));
     }
 
     private static string GetTemperatureBrushKey(double temperature)

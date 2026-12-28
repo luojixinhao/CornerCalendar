@@ -231,7 +231,8 @@ public static class WindowPositionHelper
     }
 
     /// <summary>
-    /// 按物理像素间隔将窗口放到主窗口左侧并底部对齐，空间不足时限制在同屏工作区内。
+    /// 按物理像素间隔将窗口放到主窗口左侧并底部对齐；左侧空间不足时改放右侧，
+    /// 仍不足时限制在同屏工作区内。
     /// </summary>
     public static void PositionToLeft(Window popup, Window anchor, int gap)
     {
@@ -274,7 +275,14 @@ public static class WindowPositionHelper
     {
         width = Math.Min(width, workArea.Width);
         height = Math.Min(height, workArea.Height);
-        int left = Math.Clamp(anchor.Left - width - gap, workArea.Left, workArea.Right - width);
+        int left = anchor.Left - width - gap;
+        if (left < workArea.Left)
+        {
+            int rightLeft = anchor.Right + gap;
+            if (rightLeft + width <= workArea.Right)
+                left = rightLeft;
+        }
+        left = Math.Clamp(left, workArea.Left, workArea.Right - width);
         int top = Math.Clamp(anchor.Bottom - height, workArea.Top, workArea.Bottom - height);
 
         return new ScreenRect(left, top, left + width, top + height);

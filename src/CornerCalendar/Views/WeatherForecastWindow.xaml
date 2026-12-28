@@ -1,7 +1,8 @@
 <Window x:Class="CornerCalendar.Views.WeatherForecastWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="七天天气"
+        xmlns:local="clr-namespace:CornerCalendar.Views.Controls"
+        Title="天气趋势"
         Width="715" SizeToContent="Height"
         WindowStyle="None"
         AllowsTransparency="True"
@@ -22,7 +23,7 @@
         <StackPanel>
             <Grid Margin="0,0,0,4">
                 <StackPanel>
-                    <TextBlock Text="七天天气"
+                    <TextBlock Text="天气趋势"
                                FontSize="{DynamicResource FontSizeSubtitle}"
                                FontWeight="SemiBold"
                                Foreground="{DynamicResource TextPrimaryBrush}" />
@@ -43,6 +44,45 @@
             <Border Height="1"
                     Background="{DynamicResource SeparatorBrush}"
                     Margin="0,8,0,12" />
+
+            <Border Background="{DynamicResource HoverBrush}"
+                    BorderBrush="{DynamicResource SeparatorBrush}"
+                    BorderThickness="1"
+                    CornerRadius="7"
+                    Padding="10,8,10,4"
+                    Margin="3,0,3,4">
+                <StackPanel>
+                    <Grid>
+                        <TextBlock Text="过去24小时 · 未来24小时"
+                                   FontSize="{DynamicResource FontSizeSecondary}"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                   VerticalAlignment="Center" />
+                        <StackPanel x:Name="TrendLegend"
+                                    Orientation="Horizontal"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Center">
+                            <Border Width="14" Height="2" CornerRadius="1"
+                                    Background="{DynamicResource TodayAccentBrush}"
+                                    VerticalAlignment="Center" />
+                            <TextBlock Text="气温"
+                                       Margin="5,0,12,0"
+                                       FontSize="{DynamicResource FontSizeFootnote}"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <Border Width="14" Height="2" CornerRadius="1"
+                                    Background="{DynamicResource WeatherWarmBrush}"
+                                    VerticalAlignment="Center" />
+                            <TextBlock Text="体感"
+                                       Margin="5,0,0,0"
+                                       FontSize="{DynamicResource FontSizeFootnote}"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" />
+                        </StackPanel>
+                    </Grid>
+                    <local:WeatherTrendChart x:Name="TrendChart"
+                                             Height="150"
+                                             Margin="0,4,0,0" />
+                </StackPanel>
+            </Border>
 
             <ItemsControl x:Name="ForecastItems">
                 <ItemsControl.ItemsPanel>

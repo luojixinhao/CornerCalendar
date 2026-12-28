@@ -121,6 +121,9 @@ internal sealed class QWeatherWeatherProvider : IWeatherProvider
         string dailyUrl =
             $"{baseUrl}/weather/v1/daily/{FormatCoordinate(latitude)}/{FormatCoordinate(longitude)}" +
             "?localTime=true&lang=zh&days=8";
+        string hourlyUrl =
+            $"{baseUrl}/weather/v1/hourly/{FormatCoordinate(latitude)}/{FormatCoordinate(longitude)}" +
+            "?localTime=true&lang=zh&hours=25";
 
         Task<JsonDocument> currentTask = WeatherHttpClient.GetJsonAsync(
             currentUrl,
@@ -130,22 +133,56 @@ internal sealed class QWeatherWeatherProvider : IWeatherProvider
             dailyUrl,
             cancellationToken,
             request => AddBearer(request, token));
+        Task<JsonDocument?> hourlyTask = GetHourlyDocumentOrDefaultAsync(
+            hourlyUrl,
+            token,
+            cancellationToken);
 
         try
         {
-            await Task.WhenAll(currentTask, dailyTask);
+            await Task.WhenAll(new Task[] { currentTask, dailyTask, hourlyTask });
         }
         catch
         {
-            // 任一请求失败时，已成功完成的另一份响应文档也需要释放，避免池化缓冲区泄漏。
+            // 任一请求失败时，已成功完成的响应文档也需要释放，避免池化缓冲区泄漏。
             DisposeIfCompleted(currentTask);
             DisposeIfCompleted(dailyTask);
+            DisposeHourlyIfCompleted(hourlyTask);
             throw;
         }
 
         using JsonDocument currentDocument = currentTask.Result;
         using JsonDocument dailyDocument = dailyTask.Result;
-        return ParseWeather(currentDocument.RootElement, dailyDocument.RootElement, city);
+        using JsonDocument? hourlyDocument = hourlyTask.Result;
+        return ParseWeather(
+            currentDocument.RootElement,
+            dailyDocument.RootElement,
+            city,
+            hourlyDocument?.RootElement ?? default);
+    }
+
+    private static async Task<JsonDocument?> GetHourlyDocumentOrDefaultAsync(
+        string url,
+        string token,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await WeatherHttpClient.GetJsonAsync(
+                url,
+                cancellationToken,
+                request => AddBearer(request, token));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // 逐小时接口失败时保留当前天气和日预报，趋势图显示空状态。
+            System.Diagnostics.Debug.WriteLine($"CornerCalendar: QWeather hourly forecast failed: {ex.Message}");
+            return null;
+        }
     }
 
     private static async Task<(double latitude, double longitude, string city)> LookupCityAsync(
@@ -191,7 +228,8 @@ internal sealed class QWeatherWeatherProvider : IWeatherProvider
     internal static WeatherInfo? ParseWeather(
         JsonElement currentRoot,
         JsonElement dailyRoot,
-        string city)
+        string city,
+        JsonElement hourlyRoot = default)
     {
         // 实时天气接口把字段放在根节点；兼容个别代理或旧版本包一层 current 的返回。
         if (currentRoot.ValueKind != JsonValueKind.Object)
@@ -216,6 +254,7 @@ internal sealed class QWeatherWeatherProvider : IWeatherProvider
         string description = Text(current, "未知", "condition", "text");
         (string mappedDescription, WeatherIconKind iconKind) = MapCondition(conditionCode, description);
         List<WeatherForecastDay> forecast = ParseForecast(dailyRoot, mappedDescription, conditionCode);
+        List<WeatherHourlyPoint> hourly = ParseHourly(hourlyRoot);
 
         return new WeatherInfo(
             city,
@@ -231,7 +270,38 @@ internal sealed class QWeatherWeatherProvider : IWeatherProvider
             Number(current, "dewPoint", "value"),
             Number(current, "visibility", "value"),
             forecast,
-            ToProviderIconCode(conditionCode));
+            ToProviderIconCode(conditionCode),
+            hourly,
+            hourly.Count > 0 ? hourly[0].Time : null);
+    }
+
+    internal static List<WeatherHourlyPoint> ParseHourly(JsonElement hourlyRoot)
+    {
+        List<WeatherHourlyPoint> hourly = new(24);
+        if (hourlyRoot.ValueKind != JsonValueKind.Object
+            || IsErrorPayload(hourlyRoot)
+            || !hourlyRoot.TryGetProperty("hours", out JsonElement hours)
+            || hours.ValueKind != JsonValueKind.Array)
+        {
+            return hourly;
+        }
+
+        foreach (JsonElement hour in hours.EnumerateArray())
+        {
+            if (hourly.Count >= 25)
+                break;
+
+            DateTime? time = ParseDate(Text(hour, string.Empty, "forecastTime"));
+            if (time == null)
+                continue;
+
+            hourly.Add(new WeatherHourlyPoint(
+                time.Value,
+                Number(hour, "temperature", "value"),
+                Number(hour, "feelsLike", "value")));
+        }
+
+        return hourly;
     }
 
     private static List<WeatherForecastDay> ParseForecast(
@@ -342,6 +412,12 @@ internal sealed class QWeatherWeatherProvider : IWeatherProvider
     {
         if (task.IsCompletedSuccessfully)
             task.Result.Dispose();
+    }
+
+    private static void DisposeHourlyIfCompleted(Task<JsonDocument?> task)
+    {
+        if (task.IsCompletedSuccessfully)
+            task.Result?.Dispose();
     }
 
     private static string FormatCoordinate(double value)

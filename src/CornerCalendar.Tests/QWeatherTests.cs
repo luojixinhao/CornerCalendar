@@ -80,6 +80,25 @@ public sealed class QWeatherTests
         }
         """;
 
+    private const string HourlyJson = """
+        {
+          "hours": [
+            {
+              "forecastTime": "2024-08-11T11:00+08:00",
+              "condition": { "text": "阴", "code": "104" },
+              "temperature": { "value": 31.12, "unit": "°C" },
+              "feelsLike": { "value": 34.31, "unit": "°C" }
+            },
+            {
+              "forecastTime": "2024-08-11T12:00+08:00",
+              "condition": { "text": "多云", "code": "101" },
+              "temperature": { "value": 30.5, "unit": "°C" },
+              "feelsLike": { "value": 33.8, "unit": "°C" }
+            }
+          ]
+        }
+        """;
+
     [Fact]
     public void ParseWeather_ReadsRootLevelCurrentAndDailyPayload()
     {
@@ -123,6 +142,39 @@ public sealed class QWeatherTests
         Assert.Equal(6, day.UvIndexMax, 3);
         Assert.Equal("04:22", day.Sunrise);
         Assert.Equal("19:34", day.Sunset);
+    }
+
+    [Fact]
+    public void ParseWeather_ReadsHourlyForecast()
+    {
+        using JsonDocument current = JsonDocument.Parse(CurrentJson);
+        using JsonDocument daily = JsonDocument.Parse(DailyJson);
+        using JsonDocument hourly = JsonDocument.Parse(HourlyJson);
+
+        WeatherInfo? weather = QWeatherWeatherProvider.ParseWeather(
+            current.RootElement,
+            daily.RootElement,
+            "北京",
+            hourly.RootElement);
+
+        Assert.NotNull(weather);
+        Assert.NotNull(weather.Hourly);
+        Assert.Equal(2, weather.Hourly!.Count);
+        Assert.Equal(new DateTime(2024, 8, 11, 11, 0, 0), weather.Hourly[0].Time);
+        Assert.Equal(31.12, weather.Hourly[0].Temperature, 3);
+        Assert.Equal(34.31, weather.Hourly[0].FeelsLikeTemperature, 3);
+        Assert.Equal(new DateTime(2024, 8, 11, 12, 0, 0), weather.Hourly[1].Time);
+        Assert.Equal(30.5, weather.Hourly[1].Temperature, 3);
+        Assert.Equal(33.8, weather.Hourly[1].FeelsLikeTemperature, 3);
+        Assert.Equal(new DateTime(2024, 8, 11, 11, 0, 0), weather.HourlyReferenceTime);
+    }
+
+    [Fact]
+    public void ParseHourly_ReturnsEmptyForErrorPayload()
+    {
+        using JsonDocument error = JsonDocument.Parse("""{"code":"401","message":"unauthorized"}""");
+
+        Assert.Empty(QWeatherWeatherProvider.ParseHourly(error.RootElement));
     }
 
     [Fact]

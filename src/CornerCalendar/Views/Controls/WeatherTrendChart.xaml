@@ -1,0 +1,22 @@
+<UserControl x:Class="CornerCalendar.Views.Controls.WeatherTrendChart"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Canvas x:Name="ChartCanvas"
+                Background="Transparent"
+                ClipToBounds="True"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch"
+                SizeChanged="OnChartCanvasSizeChanged"
+                MouseMove="OnChartMouseMove"
+                MouseLeave="OnChartMouseLeave" />
+        <TextBlock x:Name="EmptyText"
+                   Text="暂无逐小时预报数据"
+                   FontSize="{DynamicResource FontSizeSecondary}"
+                   Foreground="{DynamicResource TextSecondaryBrush}"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center"
+                   IsHitTestVisible="False"
+                   Visibility="Collapsed" />
+    </Grid>
+</UserControl>

@@ -59,7 +59,8 @@ internal sealed class OpenMeteoWeatherProvider : IWeatherProvider
             "&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min," +
             "relative_humidity_2m_max,relative_humidity_2m_min,cloud_cover_max,visibility_mean," +
             "precipitation_probability_max,wind_speed_10m_max,precipitation_sum,uv_index_max,sunrise,sunset" +
-            "&forecast_days=8&timezone=auto";
+            "&hourly=temperature_2m,apparent_temperature" +
+            "&forecast_days=8&past_hours=24&forecast_hours=25&timezone=auto";
 
         using JsonDocument document = await WeatherHttpClient.GetJsonAsync(url, cancellationToken);
         JsonElement current = document.RootElement.GetProperty("current");
@@ -75,6 +76,7 @@ internal sealed class OpenMeteoWeatherProvider : IWeatherProvider
         double visibility = current.GetProperty("visibility").GetDouble();
         (string description, WeatherIconKind iconKind) = MapWeatherCode(weatherCode);
         List<WeatherForecastDay> forecast = ParseForecast(document.RootElement);
+        List<WeatherHourlyPoint> hourly = ParseHourly(document.RootElement);
 
         return new WeatherInfo(
             city,
@@ -89,7 +91,9 @@ internal sealed class OpenMeteoWeatherProvider : IWeatherProvider
             uvIndex,
             dewPoint,
             visibility,
-            forecast);
+            forecast,
+            Hourly: hourly,
+            HourlyReferenceTime: ResolveHourlyReferenceTime(document.RootElement, hourly));
     }
 
     internal static string NormalizeWeatherApiUrl(string? weatherApiUrl)
@@ -154,6 +158,65 @@ internal sealed class OpenMeteoWeatherProvider : IWeatherProvider
         }
 
         return forecast;
+    }
+
+    internal static List<WeatherHourlyPoint> ParseHourly(JsonElement root)
+    {
+        List<WeatherHourlyPoint> hourly = new(49);
+        if (!root.TryGetProperty("hourly", out JsonElement hourlyElement)
+            || hourlyElement.ValueKind != JsonValueKind.Object
+            || !hourlyElement.TryGetProperty("time", out JsonElement times)
+            || !hourlyElement.TryGetProperty("temperature_2m", out JsonElement temperatures)
+            || !hourlyElement.TryGetProperty("apparent_temperature", out JsonElement feelsLikeTemperatures))
+        {
+            return hourly;
+        }
+
+        int count = Math.Min(
+            times.GetArrayLength(),
+            Math.Min(temperatures.GetArrayLength(), feelsLikeTemperatures.GetArrayLength()));
+        for (int index = 0; index < count; index++)
+        {
+            if (!DateTime.TryParse(
+                    times[index].GetString(),
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.None,
+                    out DateTime time))
+            {
+                continue;
+            }
+
+            hourly.Add(new WeatherHourlyPoint(
+                time,
+                temperatures[index].GetDouble(),
+                feelsLikeTemperatures[index].GetDouble()));
+        }
+
+        return hourly;
+    }
+
+    internal static DateTime? ResolveHourlyReferenceTime(
+        JsonElement root,
+        IReadOnlyList<WeatherHourlyPoint> hourly)
+    {
+        if (root.TryGetProperty("current", out JsonElement current)
+            && current.ValueKind == JsonValueKind.Object
+            && current.TryGetProperty("time", out JsonElement timeElement)
+            && timeElement.ValueKind == JsonValueKind.String
+            && DateTime.TryParse(
+                timeElement.GetString(),
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.None,
+                out DateTime currentTime))
+        {
+            return new DateTime(currentTime.Year, currentTime.Month, currentTime.Day, currentTime.Hour, 0, 0);
+        }
+
+        if (hourly.Count == 0)
+            return null;
+
+        int centerIndex = hourly.Count == 49 ? 24 : 0;
+        return hourly[centerIndex].Time;
     }
 
     private static string FormatTime(string? value)

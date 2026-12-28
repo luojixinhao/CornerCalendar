@@ -52,6 +52,34 @@ public class WindowPositionHelperTests
             ExceptionDispatchInfo.Capture(failure).Throw();
     }
 
+    [Fact]
+    public void 主面板靠近屏幕左侧时设置窗口改放到右侧()
+    {
+        ScreenRect anchor = new(8, 100, 688, 900);
+        ScreenRect workArea = new(0, 0, 1920, 1040);
+
+        ScreenRect bounds = WindowPositionHelper.GetLeftBounds(anchor, workArea, 760, 620, 20);
+
+        Assert.Equal(708, bounds.Left);
+        Assert.Equal(280, bounds.Top);
+        Assert.Equal(1468, bounds.Right);
+        Assert.Equal(900, bounds.Bottom);
+    }
+
+    [Fact]
+    public void 左侧空间足够时设置窗口保持放在主面板左侧()
+    {
+        ScreenRect anchor = new(1000, 100, 1680, 900);
+        ScreenRect workArea = new(0, 0, 1920, 1040);
+
+        ScreenRect bounds = WindowPositionHelper.GetLeftBounds(anchor, workArea, 760, 620, 20);
+
+        Assert.Equal(220, bounds.Left);
+        Assert.Equal(280, bounds.Top);
+        Assert.Equal(980, bounds.Right);
+        Assert.Equal(900, bounds.Bottom);
+    }
+
     private delegate bool MonitorCallback(nint monitor, nint dc, nint rect, nint data);
 
     [DllImport("user32.dll")]

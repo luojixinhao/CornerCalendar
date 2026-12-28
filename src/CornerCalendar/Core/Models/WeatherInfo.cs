@@ -32,7 +32,17 @@ public sealed record WeatherInfo(
     double DewPoint,
     double Visibility,
     IReadOnlyList<WeatherForecastDay> Forecast,
-    string? ProviderIconCode = null);
+    string? ProviderIconCode = null,
+    IReadOnlyList<WeatherHourlyPoint>? Hourly = null,
+    DateTime? HourlyReferenceTime = null);
+
+/// <summary>
+/// 逐小时天气趋势点，用于展示以当前时刻为中心的过去与未来 24 小时气温与体感曲线。
+/// </summary>
+public sealed record WeatherHourlyPoint(
+    DateTime Time,
+    double Temperature,
+    double FeelsLikeTemperature);
 
 /// <summary>
 /// 一天的天气预报。
