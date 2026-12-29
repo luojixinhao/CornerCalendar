@@ -19,6 +19,7 @@ internal sealed class SettingsChanges(AppSettings settings)
     private readonly Dictionary<string, TaskbarClockMonitorMode> _monitors = settings.TaskbarClockMonitorModes ?? [];
     private readonly WeatherProviderOptions _weather = WeatherProviderOptions.FromSettings(settings);
     private readonly int _weatherMinutes = settings.WeatherRefreshMinutes;
+    private readonly bool _tideEnabled = settings.TideEnabled;
     private readonly List<WeatherLocation> _locations = settings.WeatherLocations ?? [];
     private readonly int _icsMinutes = settings.IcsRefreshMinutes;
     private readonly List<string> _urls = settings.IcsUrls ?? [];
@@ -46,6 +47,8 @@ internal sealed class SettingsChanges(AppSettings settings)
     public bool Weather => _weather != WeatherProviderOptions.FromSettings(settings)
         || _weatherMinutes != settings.WeatherRefreshMinutes
         || !_locations.SequenceEqual(settings.WeatherLocations);
+
+    public bool Tide => _tideEnabled != settings.TideEnabled;
 
     public bool Subscriptions => _icsMinutes != settings.IcsRefreshMinutes
         || !_urls.SequenceEqual(settings.IcsUrls)

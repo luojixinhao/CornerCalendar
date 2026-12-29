@@ -76,7 +76,7 @@ internal static class WeatherDailyHistoryService
     {
         Dictionary<DateTime, WeatherForecastDay> merged = new();
         foreach (WeatherForecastDay day in seed)
-            merged[day.Date.Date] = day;
+            merged[day.Date.Date] = day with { IsSeed = true };
 
         if (existing != null)
         {
@@ -85,6 +85,16 @@ internal static class WeatherDailyHistoryService
         }
 
         return merged.Values.OrderBy(day => day.Date).ToList();
+    }
+
+    internal static List<WeatherForecastDay> MarkLegacySeedDays(
+        IReadOnlyList<WeatherForecastDay> days,
+        DateTime today)
+    {
+        return days
+            .Select(day => day.Date.Date < today ? day with { IsSeed = true } : day)
+            .OrderBy(day => day.Date)
+            .ToList();
     }
 
     internal static WeatherInfo MergeForForecast(
@@ -158,16 +168,30 @@ internal static class WeatherDailyHistoryService
                 return;
 
             string json = File.ReadAllText(HistoryPath);
+            bool hasSeedMarkers = json.Contains("\"IsSeed\"", StringComparison.Ordinal);
             Dictionary<string, List<WeatherForecastDay>>? saved =
                 JsonSerializer.Deserialize<Dictionary<string, List<WeatherForecastDay>>>(json);
             if (saved == null)
                 return;
 
+            DateTime today = DateTime.Today;
+            bool migrated = false;
             foreach ((string key, List<WeatherForecastDay> days) in saved)
             {
-                if (days.Count > 0)
+                if (days.Count == 0)
+                    continue;
+                if (!hasSeedMarkers && key.StartsWith("qweather://", StringComparison.OrdinalIgnoreCase))
+                {
+                    History[key] = MarkLegacySeedDays(days, today);
+                    migrated = true;
+                }
+                else
+                {
                     History[key] = days;
+                }
             }
+            if (migrated)
+                SaveLocked();
         }
         catch (Exception ex)
         {

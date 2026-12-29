@@ -41,6 +41,7 @@
   "QWeatherKeyId": "",
   "QWeatherPrivateKey": "",
   "WeatherRefreshMinutes": 120,
+  "TideEnabled": false,
   "ShowHistoryToday": true,
   "HistoryCategories": [
     "事件",

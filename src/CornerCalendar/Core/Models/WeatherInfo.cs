@@ -34,7 +34,8 @@ public sealed record WeatherInfo(
     IReadOnlyList<WeatherForecastDay> Forecast,
     string? ProviderIconCode = null,
     IReadOnlyList<WeatherHourlyPoint>? Hourly = null,
-    DateTime? HourlyReferenceTime = null);
+    DateTime? HourlyReferenceTime = null,
+    DateTime? UpdatedAtUtc = null);
 
 /// <summary>
 /// 逐小时天气趋势点，用于展示以当前时刻为中心的过去与未来 24 小时气温与体感曲线。
@@ -42,7 +43,8 @@ public sealed record WeatherInfo(
 public sealed record WeatherHourlyPoint(
     DateTime Time,
     double Temperature,
-    double FeelsLikeTemperature);
+    double FeelsLikeTemperature,
+    bool IsSeed = false);
 
 /// <summary>
 /// 一天的天气预报。
@@ -65,4 +67,5 @@ public sealed record WeatherForecastDay(
     double UvIndexMax,
     string Sunrise,
     string Sunset,
-    string? ProviderIconCode = null);
+    string? ProviderIconCode = null,
+    bool IsSeed = false);

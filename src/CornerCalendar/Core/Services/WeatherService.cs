@@ -55,7 +55,7 @@ public static class WeatherService
                     force: true);
             }
 
-            return cached.Weather;
+            return cached.Weather with { UpdatedAtUtc = cached.UpdatedAtUtc };
         }
 
         return await RefreshWeatherAsync(
@@ -137,7 +137,7 @@ public static class WeatherService
             if (!force
                 && cached?.Weather != null
                 && DateTime.UtcNow - cached.UpdatedAtUtc < GetCacheLifetime(refreshMinutes))
-                return cached.Weather;
+                return cached.Weather with { UpdatedAtUtc = cached.UpdatedAtUtc };
 
             WeatherInfo? weather = await provider.GetWeatherAsync(location, cancellationToken);
             if (weather != null)
@@ -164,6 +164,7 @@ public static class WeatherService
 
                 weather = WeatherHourlyHistoryService.Apply(cacheKey, weather);
                 weather = WeatherDailyHistoryService.Apply(cacheKey, weather);
+                weather = weather with { UpdatedAtUtc = DateTime.UtcNow };
                 SaveCachedWeather(cacheKey, weather);
             }
 
@@ -176,7 +177,11 @@ public static class WeatherService
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"CornerCalendar: Weather refresh failed: {ex.Message}");
-            return GetCachedWeather(cacheKey)?.Weather;
+            CachedWeather? fallback = GetCachedWeather(cacheKey);
+            if (fallback?.Weather == null)
+                return null;
+
+            return fallback.Weather with { UpdatedAtUtc = fallback.UpdatedAtUtc };
         }
         finally
         {
@@ -263,6 +268,29 @@ public static class WeatherService
             ? refreshMinutes
             : DefaultWeatherRefreshMinutes);
 
+    internal static WeatherInfo MarkLegacySeedWeather(WeatherInfo weather)
+    {
+        DateTime reference = weather.HourlyReferenceTime ?? DateTime.Now;
+        DateTime referenceHour = new(
+            reference.Year,
+            reference.Month,
+            reference.Day,
+            reference.Hour,
+            0,
+            0);
+        IReadOnlyList<WeatherHourlyPoint>? hourly = weather.Hourly;
+        if (hourly != null)
+            hourly = WeatherHourlyHistoryService.MarkLegacySeedPoints(hourly, referenceHour);
+
+        IReadOnlyList<WeatherForecastDay> forecast =
+            WeatherDailyHistoryService.MarkLegacySeedDays(weather.Forecast, referenceHour.Date);
+        return weather with
+        {
+            Hourly = hourly,
+            Forecast = forecast
+        };
+    }
+
     private static CachedWeather? GetCachedWeather(string cacheKey)
     {
         EnsureCacheLoaded();
@@ -275,10 +303,11 @@ public static class WeatherService
         EnsureCacheLoaded();
         lock (CacheSync)
         {
+            DateTime updatedAtUtc = weather.UpdatedAtUtc ?? DateTime.UtcNow;
             Cache[cacheKey] = new CachedWeather
             {
-                UpdatedAtUtc = DateTime.UtcNow,
-                Weather = weather
+                UpdatedAtUtc = updatedAtUtc,
+                Weather = weather with { UpdatedAtUtc = updatedAtUtc }
             };
 
             try
@@ -313,14 +342,21 @@ public static class WeatherService
                     return;
 
                 string json = File.ReadAllText(CachePath);
+                bool hasSeedMarkers = json.Contains("\"IsSeed\"", StringComparison.Ordinal);
                 Dictionary<string, CachedWeather>? saved = JsonSerializer.Deserialize<Dictionary<string, CachedWeather>>(json);
                 if (saved == null)
                     return;
 
                 foreach ((string key, CachedWeather value) in saved)
                 {
-                    if (value.Weather != null)
-                        Cache[key] = value;
+                    if (value.Weather == null)
+                        continue;
+                    if (!hasSeedMarkers
+                        && key.StartsWith("qweather://", StringComparison.OrdinalIgnoreCase))
+                    {
+                        value.Weather = MarkLegacySeedWeather(value.Weather);
+                    }
+                    Cache[key] = value;
                 }
             }
             catch (Exception ex)

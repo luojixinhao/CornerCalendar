@@ -1,0 +1,214 @@
+<Window x:Class="CornerCalendar.Views.TideForecastWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:CornerCalendar.Views.Controls"
+        Title="潮汐"
+        Width="950" Height="720" SizeToContent="Manual"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Topmost="True"
+        ResizeMode="NoResize">
+    <Window.Resources>
+        <Style TargetType="Button" BasedOn="{StaticResource RoundedButtonStyle}" />
+        <ItemsPanelTemplate x:Key="TideDayPanel5">
+            <UniformGrid Columns="5" />
+        </ItemsPanelTemplate>
+        <ItemsPanelTemplate x:Key="TideDayPanel6">
+            <UniformGrid Columns="6" />
+        </ItemsPanelTemplate>
+    </Window.Resources>
+    <Border Background="{DynamicResource BackgroundBrush}"
+            BorderBrush="{DynamicResource BorderBrush}"
+            BorderThickness="1"
+            CornerRadius="10"
+            Padding="18">
+        <Border.LayoutTransform>
+            <ScaleTransform ScaleX="1.1" ScaleY="1.1" />
+        </Border.LayoutTransform>
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="1.2*" />
+                <RowDefinition Height="1*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <Grid Grid.Row="0" Margin="0,0,0,4">
+                <StackPanel>
+                    <TextBlock Text="潮汐"
+                               FontSize="{DynamicResource FontSizeSubtitle}"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <TextBlock x:Name="StationText"
+                               FontSize="{DynamicResource FontSizeSecondary}"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               Margin="0,3,0,0" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center">
+                    <TextBlock Text="可能收费，请勿频繁更新"
+                               FontSize="{DynamicResource FontSizeFootnote}"
+                               Foreground="{DynamicResource TideWarningBrush}"
+                               VerticalAlignment="Center"
+                               Margin="0,0,8,0" />
+                    <Button Style="{StaticResource IconButtonStyle}"
+                            x:Name="RefreshTideButton"
+                            Width="28" Height="28"
+                            BorderThickness="0"
+                            Cursor="Hand"
+                            Click="OnRefreshClick"
+                            ToolTip="刷新潮汐数据"
+                            Margin="0,0,4,0">
+                        <Path Style="{StaticResource ActionIconStyle}" Data="{StaticResource RefreshIconGeometry}" />
+                    </Button>
+                    <Button Style="{StaticResource IconButtonStyle}"
+                            Width="28" Height="28"
+                            BorderThickness="0"
+                            Cursor="Hand"
+                            Click="OnCloseClick"
+                            ToolTip="关闭">
+                        <Path Style="{StaticResource ActionIconStyle}" Data="{StaticResource CloseIconGeometry}" />
+                    </Button>
+                </StackPanel>
+            </Grid>
+
+            <Border Grid.Row="1"
+                    Height="1"
+                    Background="{DynamicResource SeparatorBrush}"
+                    Margin="0,8,0,12" />
+
+            <TextBlock Grid.Row="2"
+                       x:Name="StatusText"
+                       FontSize="{DynamicResource FontSizeSecondary}"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       TextWrapping="Wrap"
+                       Margin="3,0,3,8"
+                       Visibility="Collapsed" />
+
+            <Border Grid.Row="3"
+                    Background="{DynamicResource HoverBrush}"
+                    BorderBrush="{DynamicResource SeparatorBrush}"
+                    BorderThickness="1"
+                    CornerRadius="7"
+                    Padding="10,8,10,4"
+                    Margin="3,0,3,4">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Grid Grid.Row="0">
+                        <TextBlock Text="逐小时潮位"
+                                   FontSize="{DynamicResource FontSizeSecondary}"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                   VerticalAlignment="Center" />
+                        <StackPanel Orientation="Horizontal"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Center">
+                            <Border Width="14" Height="2" CornerRadius="1"
+                                    Background="{DynamicResource TodayAccentBrush}"
+                                    VerticalAlignment="Center" />
+                            <TextBlock Text="潮位"
+                                       Margin="5,0,0,0"
+                                       FontSize="{DynamicResource FontSizeFootnote}"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" />
+                        </StackPanel>
+                    </Grid>
+                    <local:TideHourlyChart Grid.Row="1"
+                                           x:Name="HourlyChart"
+                                           MinHeight="110"
+                                           Margin="0,4,0,0" />
+                </Grid>
+            </Border>
+
+            <Border Grid.Row="4"
+                    Background="{DynamicResource HoverBrush}"
+                    BorderBrush="{DynamicResource SeparatorBrush}"
+                    BorderThickness="1"
+                    CornerRadius="7"
+                    Padding="10,8,10,4"
+                    Margin="3,0,3,4">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Grid Grid.Row="0">
+                        <TextBlock Text="逐日满潮 / 干潮"
+                                   FontSize="{DynamicResource FontSizeSecondary}"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                   VerticalAlignment="Center" />
+                        <StackPanel Orientation="Horizontal"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Center">
+                            <Border Width="14" Height="2" CornerRadius="1"
+                                    Background="{DynamicResource WeatherWarmBrush}"
+                                    VerticalAlignment="Center" />
+                            <TextBlock Text="满潮"
+                                       Margin="5,0,12,0"
+                                       FontSize="{DynamicResource FontSizeFootnote}"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <Border Width="14" Height="2" CornerRadius="1"
+                                    Background="{DynamicResource WeatherColdBrush}"
+                                    VerticalAlignment="Center" />
+                            <TextBlock Text="干潮"
+                                       Margin="5,0,0,0"
+                                       FontSize="{DynamicResource FontSizeFootnote}"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" />
+                        </StackPanel>
+                    </Grid>
+                    <local:TideDailyTrendChart Grid.Row="1"
+                                               x:Name="DailyChart"
+                                               MinHeight="95"
+                                               Margin="0,4,0,0" />
+                </Grid>
+            </Border>
+
+            <ItemsControl Grid.Row="5"
+                          x:Name="TideDayItems"
+                          ItemsPanel="{StaticResource TideDayPanel5}"
+                          Margin="0,0,0,0">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Background="{DynamicResource HoverBrush}"
+                                BorderBrush="{DynamicResource SeparatorBrush}"
+                                BorderThickness="1"
+                                CornerRadius="7"
+                                Padding="8,6"
+                                Margin="3">
+                            <StackPanel>
+                                <TextBlock Text="{Binding DateLabel}"
+                                           FontSize="{DynamicResource FontSizeSecondary}"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}" />
+                                <TextBlock Text="（已过期）"
+                                           Visibility="{Binding ExpiredVisibility}"
+                                           FontSize="{DynamicResource FontSizeCaption}"
+                                           Foreground="{DynamicResource TextDisabledBrush}"
+                                           Margin="0,1,0,0" />
+                                <ItemsControl ItemsSource="{Binding Extremes}" Margin="0,2,0,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Label}"
+                                                       FontSize="{DynamicResource FontSizeFootnote}"
+                                                       Foreground="{Binding Foreground}"
+                                                       Margin="0,1,0,0" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </Grid>
+    </Border>
+</Window>

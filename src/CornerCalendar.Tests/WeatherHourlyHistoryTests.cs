@@ -52,6 +52,7 @@ public sealed class WeatherHourlyHistoryTests
         };
         List<WeatherHourlyPoint> seededHistory = WeatherHourlyHistoryService.MergeSeed(null, seed);
         Assert.Equal(2, seededHistory.Count);
+        Assert.All(seededHistory, point => Assert.True(point.IsSeed));
 
         List<WeatherHourlyPoint> newWeather = new()
         {
@@ -65,9 +66,54 @@ public sealed class WeatherHourlyHistoryTests
         Assert.NotNull(merged.Hourly);
         Assert.Equal(3, merged.Hourly!.Count);
         Assert.Equal(1.0, merged.Hourly[0].Temperature);
+        Assert.True(merged.Hourly[0].IsSeed);
         Assert.Equal(6.0, merged.Hourly[1].Temperature);
         Assert.Equal(5.0, merged.Hourly[1].FeelsLikeTemperature);
+        Assert.False(merged.Hourly[1].IsSeed);
         Assert.Equal(7.0, merged.Hourly[2].Temperature);
+        Assert.False(merged.Hourly[2].IsSeed);
+    }
+
+    [Fact]
+    public void 旧版和风小时历史将过去小时标记为种子()
+    {
+        DateTime currentHour = new(2026, 12, 29, 12, 0, 0);
+        List<WeatherHourlyPoint> legacy = new()
+        {
+            new WeatherHourlyPoint(currentHour.AddHours(-1), 1.0, 0.0),
+            new WeatherHourlyPoint(currentHour, 2.0, 1.0),
+            new WeatherHourlyPoint(currentHour.AddHours(1), 3.0, 2.0)
+        };
+
+        List<WeatherHourlyPoint> migrated =
+            WeatherHourlyHistoryService.MarkLegacySeedPoints(legacy, currentHour);
+
+        Assert.True(migrated[0].IsSeed);
+        Assert.False(migrated[1].IsSeed);
+        Assert.False(migrated[2].IsSeed);
+    }
+
+    [Fact]
+    public void 种子不覆盖已有实时小时数据()
+    {
+        DateTime reference = new(2026, 12, 28, 19, 0, 0);
+        List<WeatherHourlyPoint> existing = new()
+        {
+            new WeatherHourlyPoint(reference.AddHours(-1), 5.0, 4.0)
+        };
+        List<WeatherHourlyPoint> seed = new()
+        {
+            new WeatherHourlyPoint(reference.AddHours(-1), 1.0, 0.0),
+            new WeatherHourlyPoint(reference, 2.0, 1.0)
+        };
+
+        List<WeatherHourlyPoint> merged = WeatherHourlyHistoryService.MergeSeed(existing, seed);
+
+        Assert.Equal(2, merged.Count);
+        Assert.Equal(5.0, merged[0].Temperature);
+        Assert.False(merged[0].IsSeed);
+        Assert.Equal(2.0, merged[1].Temperature);
+        Assert.True(merged[1].IsSeed);
     }
 
     [Fact]

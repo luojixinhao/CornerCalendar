@@ -81,16 +81,26 @@ internal static class WeatherHourlyHistoryService
         IReadOnlyList<WeatherHourlyPoint> seed)
     {
         Dictionary<DateTime, WeatherHourlyPoint> merged = new();
+        foreach (WeatherHourlyPoint point in seed)
+            merged[point.Time] = point with { IsSeed = true };
+
         if (existing != null)
         {
             foreach (WeatherHourlyPoint point in existing)
                 merged[point.Time] = point;
         }
 
-        foreach (WeatherHourlyPoint point in seed)
-            merged[point.Time] = point;
-
         return merged.Values.OrderBy(point => point.Time).ToList();
+    }
+
+    internal static List<WeatherHourlyPoint> MarkLegacySeedPoints(
+        IReadOnlyList<WeatherHourlyPoint> points,
+        DateTime currentHour)
+    {
+        return points
+            .Select(point => point.Time < currentHour ? point with { IsSeed = true } : point)
+            .OrderBy(point => point.Time)
+            .ToList();
     }
 
     internal static WeatherInfo MergeForCurve(WeatherInfo weather, IReadOnlyList<WeatherHourlyPoint>? previous)
@@ -172,16 +182,31 @@ internal static class WeatherHourlyHistoryService
                 return;
 
             string json = File.ReadAllText(HistoryPath);
+            bool hasSeedMarkers = json.Contains("\"IsSeed\"", StringComparison.Ordinal);
             Dictionary<string, List<WeatherHourlyPoint>>? saved =
                 JsonSerializer.Deserialize<Dictionary<string, List<WeatherHourlyPoint>>>(json);
             if (saved == null)
                 return;
 
+            DateTime now = DateTime.Now;
+            DateTime currentHour = new(now.Year, now.Month, now.Day, now.Hour, 0, 0);
+            bool migrated = false;
             foreach ((string key, List<WeatherHourlyPoint> points) in saved)
             {
-                if (points.Count > 0)
+                if (points.Count == 0)
+                    continue;
+                if (!hasSeedMarkers && key.StartsWith("qweather://", StringComparison.OrdinalIgnoreCase))
+                {
+                    History[key] = MarkLegacySeedPoints(points, currentHour);
+                    migrated = true;
+                }
+                else
+                {
                     History[key] = points;
+                }
             }
+            if (migrated)
+                SaveLocked();
         }
         catch (Exception ex)
         {

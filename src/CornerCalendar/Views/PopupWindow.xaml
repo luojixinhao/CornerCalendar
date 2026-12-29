@@ -134,37 +134,63 @@
                     </StackPanel>
 
                     <!-- 操作按钮放在左上方，指标贴近天气文字 -->
-                        <StackPanel Grid.ColumnSpan="2" Orientation="Horizontal"
-                                    HorizontalAlignment="Left" Margin="0,0,0,4">
-                            <StackPanel x:Name="WeatherPager"
-                                        Orientation="Horizontal"
-                                        VerticalAlignment="Center"
-                                        Margin="0,0,8,0">
-                                <Button Style="{StaticResource IconButtonStyle}" x:Name="PreviousWeatherButton"
-                                        FontSize="{DynamicResource FontSizeSecondary}" Padding="0" Margin="0"
-                                         BorderThickness="0"
-                                        Foreground="{DynamicResource WeatherPagerTextBrush}"
-                                        Cursor="Hand" Click="OnPreviousWeatherClick"
-                                        ToolTip="上一个天气位置" ><Path Style="{StaticResource ActionIconStyle}" Width="14" Height="14" Data="{StaticResource PreviousIconGeometry}" /></Button>
-                                <TextBlock x:Name="WeatherPageText" MinWidth="20"
-                                           Text="1/1" TextAlignment="Center" Margin="2,0"
+                        <Grid Grid.ColumnSpan="3" Margin="0,0,10,4" VerticalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <StackPanel x:Name="WeatherPager"
+                                            Orientation="Horizontal"
+                                            VerticalAlignment="Center"
+                                            Margin="0,0,8,0">
+                                    <Button Style="{StaticResource IconButtonStyle}" x:Name="PreviousWeatherButton"
+                                            FontSize="{DynamicResource FontSizeSecondary}" Padding="0" Margin="0"
+                                             BorderThickness="0"
+                                            Foreground="{DynamicResource WeatherPagerTextBrush}"
+                                            Cursor="Hand" Click="OnPreviousWeatherClick"
+                                            ToolTip="上一个天气位置" ><Path Style="{StaticResource ActionIconStyle}" Width="14" Height="14" Data="{StaticResource PreviousIconGeometry}" /></Button>
+                                    <TextBlock x:Name="WeatherPageText" MinWidth="20"
+                                               Text="1/1" TextAlignment="Center" Margin="2,0"
+                                               FontSize="{DynamicResource FontSizeFootnote}"
+                                               Foreground="{DynamicResource WeatherPagerTextBrush}"
+                                               VerticalAlignment="Center" />
+                                    <Button Style="{StaticResource IconButtonStyle}" x:Name="NextWeatherButton"
+                                            FontSize="{DynamicResource FontSizeSecondary}" Padding="0" Margin="0"
+                                             BorderThickness="0"
+                                            Foreground="{DynamicResource WeatherPagerTextBrush}"
+                                            Cursor="Hand" Click="OnNextWeatherClick"
+                                            ToolTip="下一个天气位置" ><Path Style="{StaticResource ActionIconStyle}" Width="14" Height="14" Data="{StaticResource NextIconGeometry}" /></Button>
+                                </StackPanel>
+                                <TextBlock x:Name="WeatherUpdateText"
+                                           Text="更新于 --:--:--，下次更新 --:--:--"
+                                           Margin="0,0,6,0"
                                            FontSize="{DynamicResource FontSizeFootnote}"
-                                           Foreground="{DynamicResource WeatherPagerTextBrush}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
                                            VerticalAlignment="Center" />
-                                <Button Style="{StaticResource IconButtonStyle}" x:Name="NextWeatherButton"
-                                        FontSize="{DynamicResource FontSizeSecondary}" Padding="0" Margin="0"
+                                <Button Style="{StaticResource IconButtonStyle}" x:Name="RefreshWeatherButton" Padding="0"
                                          BorderThickness="0"
-                                        Foreground="{DynamicResource WeatherPagerTextBrush}"
-                                        Cursor="Hand" Click="OnNextWeatherClick"
-                                        ToolTip="下一个天气位置" ><Path Style="{StaticResource ActionIconStyle}" Width="14" Height="14" Data="{StaticResource NextIconGeometry}" /></Button>
+                                        Cursor="Hand" Click="OnRefreshWeatherClick"
+                                        ToolTip="刷新当前天气">
+                                    <Path Style="{StaticResource ActionIconStyle}" Data="{StaticResource RefreshIconGeometry}" />
+                                </Button>
                             </StackPanel>
-                            <Button Style="{StaticResource IconButtonStyle}" x:Name="RefreshWeatherButton" Padding="0"
-                                     BorderThickness="0"
-                                    Cursor="Hand" Click="OnRefreshWeatherClick"
-                                    ToolTip="刷新当前天气">
-                                <Path Style="{StaticResource ActionIconStyle}" Data="{StaticResource RefreshIconGeometry}" />
+
+                            <Button Style="{StaticResource IconButtonStyle}" x:Name="TideButton"
+                                    Grid.Column="2"
+                                    VerticalAlignment="Center"
+                                    Width="Auto" MinWidth="0" Padding="6,0" Margin="6,0,0,0"
+                                    BorderThickness="0"
+                                    Cursor="Hand" Click="OnTideButtonClick"
+                                    ToolTip="查看潮汐">
+                                <TextBlock Text="潮汐"
+                                           FontSize="{DynamicResource FontSizeFootnote}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center" />
                             </Button>
-                        </StackPanel>
+                        </Grid>
 
                         <Grid x:Name="WeatherMetricsPanel" Grid.Column="2" Grid.Row="1"
                               Margin="10,0,10,0" VerticalAlignment="Center"

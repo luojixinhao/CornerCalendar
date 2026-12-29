@@ -25,8 +25,56 @@ public sealed class WeatherDailyHistoryTests
 
         Assert.Equal(3, merged.Count);
         Assert.Equal(8, merged[1].MaxTemperature);
+        Assert.False(merged[1].IsSeed);
         Assert.Equal(6, merged[0].MaxTemperature);
+        Assert.True(merged[0].IsSeed);
         Assert.Equal(9, merged[2].MaxTemperature);
+        Assert.True(merged[2].IsSeed);
+    }
+
+    [Fact]
+    public void 旧版和风逐日历史将过去日期标记为种子()
+    {
+        DateTime today = new(2026, 12, 29);
+        List<WeatherForecastDay> legacy = new()
+        {
+            CreateDay(today.AddDays(-1), 0, 8),
+            CreateDay(today, 1, 9),
+            CreateDay(today.AddDays(1), 2, 10)
+        };
+
+        List<WeatherForecastDay> migrated =
+            WeatherDailyHistoryService.MarkLegacySeedDays(legacy, today);
+
+        Assert.True(migrated[0].IsSeed);
+        Assert.False(migrated[1].IsSeed);
+        Assert.False(migrated[2].IsSeed);
+    }
+
+    [Fact]
+    public void 新数据覆盖种子日期后按实时数据展示()
+    {
+        DateTime referenceDate = new(2026, 12, 28);
+        List<WeatherForecastDay> seed = new()
+        {
+            CreateDay(referenceDate.AddDays(-1), -2, 8),
+            CreateDay(referenceDate, -1, 9)
+        };
+        List<WeatherForecastDay> seededHistory = WeatherDailyHistoryService.MergeSeed(null, seed);
+        Assert.All(seededHistory, day => Assert.True(day.IsSeed));
+
+        List<WeatherForecastDay> current = new()
+        {
+            CreateDay(referenceDate, 0, 20)
+        };
+        WeatherInfo weather = CreateWeather(current, referenceDate);
+
+        WeatherInfo merged = WeatherDailyHistoryService.MergeForForecast(weather, seededHistory);
+
+        Assert.Equal(2, merged.Forecast.Count);
+        Assert.True(merged.Forecast[0].IsSeed);
+        Assert.False(merged.Forecast[1].IsSeed);
+        Assert.Equal(20, merged.Forecast[1].MaxTemperature);
     }
 
     [Fact]

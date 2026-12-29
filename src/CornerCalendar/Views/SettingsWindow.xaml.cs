@@ -229,6 +229,7 @@ public partial class SettingsWindow : Window
         WeatherRefreshCombo.SelectedIndex = weatherRefreshIndex >= 0
             ? weatherRefreshIndex
             : Math.Max(0, Array.IndexOf(WeatherRefreshValues, WeatherService.DefaultWeatherRefreshMinutes));
+        TideEnabledToggle.IsChecked = _settings.TideEnabled;
 
         ShowHistoryTodayCheckBox.IsChecked = _settings.ShowHistoryToday;
         HashSet<string> historyCategories = (_settings.HistoryCategories ?? new List<string>())
@@ -1878,6 +1879,7 @@ public partial class SettingsWindow : Window
         _settings.QWeatherKeyId = qweatherKeyId;
         _settings.QWeatherPrivateKey = qweatherPrivateKey;
         _settings.WeatherRefreshMinutes = WeatherRefreshValues[WeatherRefreshCombo.SelectedIndex];
+        _settings.TideEnabled = TideEnabledToggle.IsChecked == true;
         _settings.WeatherLocations = _weatherLocations
             .Select(location => new WeatherLocation
             {
@@ -1961,6 +1963,8 @@ public partial class SettingsWindow : Window
             App.RefreshCalendarSettings(calendarChanged, changes.Subscriptions);
         if (changes.Weather)
             App.RefreshWeatherSettings();
+        if (changes.Tide)
+            App.RefreshTideSettings();
 
         if (closeWindow)
             Close();
@@ -2025,6 +2029,7 @@ public partial class SettingsWindow : Window
         QWeatherPrivateKeyTextBox.Text = defaults.QWeatherPrivateKey;
         UpdateWeatherProviderPanels();
         WeatherRefreshCombo.SelectedIndex = Array.IndexOf(WeatherRefreshValues, defaults.WeatherRefreshMinutes);
+        TideEnabledToggle.IsChecked = defaults.TideEnabled;
         ShowHistoryTodayCheckBox.IsChecked = defaults.ShowHistoryToday;
         HistoryEventsCheckBox.IsChecked = true;
         HistoryBirthsCheckBox.IsChecked = false;

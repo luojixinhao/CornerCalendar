@@ -22,6 +22,20 @@
     <Color x:Key="WeatherColdTextColor">#FF0078D4</Color>
     <Color x:Key="WeatherWarmTextColor">#FFD13438</Color>
     <Color x:Key="WeatherHumidityTextColor">#FF00897B</Color>
+    <!-- 种子缓存曲线：对应正常色压暗两级 -->
+    <Color x:Key="WeatherSeedAccentColor">#FF005494</Color>
+    <Color x:Key="WeatherSeedColdColor">#FF005494</Color>
+    <Color x:Key="WeatherSeedWarmColor">#FF922427</Color>
+    <!-- 潮汐低水位分档：0.3m 红、0.5m 橙、0.7m 浅橙、1m 灰白；背景色带较前景暗两级 -->
+    <Color x:Key="TideThreshold03Color">#FFD13438</Color>
+    <Color x:Key="TideThreshold05Color">#FFFF8C00</Color>
+    <Color x:Key="TideThreshold07Color">#FFFFB74D</Color>
+    <Color x:Key="TideThreshold10Color">#FF9E9E9E</Color>
+    <Color x:Key="TideZone03Color">#FF8E2C2F</Color>
+    <Color x:Key="TideZone05Color">#FFB36A00</Color>
+    <Color x:Key="TideZone07Color">#FFB3823A</Color>
+    <Color x:Key="TideZone10Color">#FF6E6E6E</Color>
+    <Color x:Key="TideWarningColor">#FFB8860B</Color>
 
     <!-- 文本色 -->
     <Color x:Key="TextPrimaryColor">#FF1A1A1A</Color>
@@ -81,6 +95,18 @@
     <SolidColorBrush x:Key="WeatherColdBrush" Color="{StaticResource WeatherColdTextColor}" />
     <SolidColorBrush x:Key="WeatherWarmBrush" Color="{StaticResource WeatherWarmTextColor}" />
     <SolidColorBrush x:Key="WeatherHumidityBrush" Color="{StaticResource WeatherHumidityTextColor}" />
+    <SolidColorBrush x:Key="WeatherSeedAccentBrush" Color="{StaticResource WeatherSeedAccentColor}" />
+    <SolidColorBrush x:Key="WeatherSeedColdBrush" Color="{StaticResource WeatherSeedColdColor}" />
+    <SolidColorBrush x:Key="WeatherSeedWarmBrush" Color="{StaticResource WeatherSeedWarmColor}" />
+    <SolidColorBrush x:Key="TideThreshold03Brush" Color="{StaticResource TideThreshold03Color}" />
+    <SolidColorBrush x:Key="TideThreshold05Brush" Color="{StaticResource TideThreshold05Color}" />
+    <SolidColorBrush x:Key="TideThreshold07Brush" Color="{StaticResource TideThreshold07Color}" />
+    <SolidColorBrush x:Key="TideThreshold10Brush" Color="{StaticResource TideThreshold10Color}" />
+    <SolidColorBrush x:Key="TideZone03Brush" Color="{StaticResource TideZone03Color}" />
+    <SolidColorBrush x:Key="TideZone05Brush" Color="{StaticResource TideZone05Color}" />
+    <SolidColorBrush x:Key="TideZone07Brush" Color="{StaticResource TideZone07Color}" />
+    <SolidColorBrush x:Key="TideZone10Brush" Color="{StaticResource TideZone10Color}" />
+    <SolidColorBrush x:Key="TideWarningBrush" Color="{StaticResource TideWarningColor}" />
     <SolidColorBrush x:Key="TextPrimaryBrush" Color="{StaticResource TextPrimaryColor}" />
     <SolidColorBrush x:Key="TextSecondaryBrush" Color="{StaticResource TextSecondaryColor}" />
     <SolidColorBrush x:Key="WeatherPagerTextBrush" Color="{StaticResource WeatherPagerTextColor}" />

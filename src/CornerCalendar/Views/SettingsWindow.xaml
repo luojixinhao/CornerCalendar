@@ -1150,6 +1150,18 @@
                                        Foreground="{DynamicResource TextSecondaryBrush}"
                                        TextWrapping="Wrap" />
                         </Border>
+
+                        <ToggleButton Style="{StaticResource SwitchStyle}"
+                                      x:Name="TideEnabledToggle"
+                                      Content="潮汐"
+                                      FontSize="{DynamicResource FontSizeItemTitle}"
+                                      FontWeight="SemiBold"
+                                      Foreground="{DynamicResource TextPrimaryBrush}"
+                                      Margin="0,20,0,6" />
+                        <TextBlock Text="开启后在主面板天气卡片显示潮汐按钮；潮汐使用和风天气海洋数据接口，可能收费，请勿频繁更新。默认关闭。"
+                                   FontSize="{DynamicResource FontSizeSecondary}"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   TextWrapping="Wrap" Margin="0,0,0,16" />
                     </StackPanel>
 
                     <!-- 今昔 -->

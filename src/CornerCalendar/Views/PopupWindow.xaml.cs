@@ -3,6 +3,7 @@ using CornerCalendar.Core.Models;
 using CornerCalendar.Core.Services;
 using CornerCalendar.ViewModels;
 using System.ComponentModel;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -24,6 +25,7 @@ public partial class PopupWindow : Window
     private EventDetailWindow? _detailWindow;
     private DateTime? _detailDate;
     private WeatherForecastWindow? _weatherForecastWindow;
+    private TideForecastWindow? _tideForecastWindow;
     private WeatherInfo? _currentWeather;
     private readonly List<WeatherLocation> _weatherLocations;
     private CancellationTokenSource? _weatherLoadCts;
@@ -185,6 +187,7 @@ public partial class PopupWindow : Window
             RootBorder.Opacity = 0;
             PopupSlide.Y = PopupTravel;
             UpdateSenScheduleButton();
+            UpdateTideButtonVisibility();
             _ = _calendarViewModel.RefreshForNewDayAsync();
             ApplyFontSizeOffset();
             ApplyPanelScale();
@@ -442,6 +445,7 @@ public partial class PopupWindow : Window
         SetWeatherCityText(location.IsAutomatic ? "自动定位" : location.Name);
         WeatherConditionRun.Text = "加载天气中...";
         SetWeatherSummary(null, null);
+        UpdateWeatherUpdateText(null);
         ApplyWeatherSurface(WeatherIconKind.Unknown);
 
         try
@@ -460,6 +464,7 @@ public partial class PopupWindow : Window
                 _currentWeather = null;
                 _pendingForecastOpen = false;
                 ApplyWeatherSurface(WeatherIconKind.Unknown);
+                UpdateWeatherUpdateText(null);
                 WeatherConditionRun.Text = "天气获取失败";
                 UpdateWeatherSummaryFont();
                 WeatherSection.ToolTip = "天气获取失败";
@@ -473,6 +478,7 @@ public partial class PopupWindow : Window
                 weather.ProviderIconCode);
             SetWeatherCityText(weather.City);
             WeatherConditionRun.Text = weather.Description;
+            UpdateWeatherUpdateText(weather);
             WeatherForecastDay? today = weather.Forecast
                 .FirstOrDefault(day => day.Date.Date == DateTime.Today);
             SetWeatherSummary(weather, today);
@@ -503,6 +509,7 @@ public partial class PopupWindow : Window
             if (!cancellationToken.IsCancellationRequested && index == _weatherIndex)
             {
                 _pendingForecastOpen = false;
+                UpdateWeatherUpdateText(null);
                 WeatherConditionRun.Text = "天气获取失败";
                 UpdateWeatherSummaryFont();
             }
@@ -544,6 +551,34 @@ public partial class PopupWindow : Window
     {
         e.Handled = true;
         StartWeatherLoad(forceRefresh: true);
+    }
+
+    private void OnTideButtonClick(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (!_settings.TideEnabled)
+            return;
+
+        if (_tideForecastWindow?.IsVisible == true)
+        {
+            _tideForecastWindow.Hide();
+            return;
+        }
+
+        _tideForecastWindow ??= new TideForecastWindow();
+        _tideForecastWindow.ShowTide(CurrentWeatherLocation(), this);
+    }
+
+    private WeatherLocation CurrentWeatherLocation()
+    {
+        int index = Math.Clamp(_weatherIndex, 0, _weatherLocations.Count - 1);
+        return _weatherLocations[index];
+    }
+
+    private void SyncTideWindowLocation()
+    {
+        if (_tideForecastWindow?.IsVisible == true)
+            _tideForecastWindow.UpdateLocation(CurrentWeatherLocation());
     }
 
     private void OnWeatherSectionPreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
@@ -596,6 +631,7 @@ public partial class PopupWindow : Window
             % _weatherLocations.Count;
         UpdateWeatherPage();
         StartWeatherLoad();
+        SyncTideWindowLocation();
     }
 
     /// <summary>
@@ -623,6 +659,7 @@ public partial class PopupWindow : Window
         Calendar.UpdateWeekHeaders(_calendarViewModel.WeekStartDay);
         Calendar.ShowWeekNumbers = _settings.ShowWeekNumbers;
         UpdateSenScheduleButton();
+        UpdateTideButtonVisibility();
 
         // #7 天气氛围渐变：主题切换后重新取当前主题下的渐变画刷
         ApplyWeatherSurface(_currentWeather?.IconKind ?? WeatherIconKind.Unknown);
@@ -666,6 +703,20 @@ public partial class PopupWindow : Window
         SenScheduleButton.ToolTip = _settings.ShowSenSchedule ? "隐藏森日程" : "显示森日程";
     }
 
+    private void UpdateTideButtonVisibility()
+    {
+        TideButton.Visibility = _settings.TideEnabled
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        if (!_settings.TideEnabled)
+            CloseTideForecastWindow();
+    }
+
+    public void RefreshTideSettings()
+    {
+        UpdateTideButtonVisibility();
+    }
+
     public void RefreshSettings(bool reloadData, bool reloadSubscriptions)
     {
         CloseDetailWindow();
@@ -698,7 +749,9 @@ public partial class PopupWindow : Window
             : Math.Clamp(_weatherIndex, 0, _weatherLocations.Count - 1);
 
         UpdateWeatherPage();
+        UpdateTideButtonVisibility();
         StartWeatherLoad(forceRefresh: true);
+        SyncTideWindowLocation();
     }
 
     /// <summary>
@@ -772,6 +825,7 @@ public partial class PopupWindow : Window
         _pendingForecastOpen = false;
         _dayChangeTimer.Stop();
         CloseWeatherForecastWindow();
+        CloseTideForecastWindow();
         CloseDetailWindow();
         AnimatePopup();
     }
@@ -808,6 +862,22 @@ public partial class PopupWindow : Window
             _detailWindow.Hide();
         }
         _detailDate = null;
+    }
+
+    private void UpdateWeatherUpdateText(WeatherInfo? weather)
+    {
+        if (weather?.UpdatedAtUtc is not DateTime updatedAtUtc)
+        {
+            WeatherUpdateText.Text = "更新于 --:--:--，下次更新 --:--:--";
+            return;
+        }
+
+        DateTime updatedLocal = updatedAtUtc.ToLocalTime();
+        DateTime nextLocal = updatedLocal.Add(
+            WeatherService.GetCacheLifetime(_settings.WeatherRefreshMinutes));
+        WeatherUpdateText.Text =
+            $"更新于 {updatedLocal.ToString("HH:mm:ss", CultureInfo.InvariantCulture)}，" +
+            $"下次更新 {nextLocal.ToString("HH:mm:ss", CultureInfo.InvariantCulture)}";
     }
 
     private void SetWeatherSummary(WeatherInfo? weather, WeatherForecastDay? today)
@@ -894,6 +964,14 @@ public partial class PopupWindow : Window
         }
     }
 
+    private void CloseTideForecastWindow()
+    {
+        if (_tideForecastWindow != null)
+        {
+            _tideForecastWindow.Hide();
+        }
+    }
+
     private void DisposeChildWindows()
     {
         if (_detailWindow != null)
@@ -906,6 +984,12 @@ public partial class PopupWindow : Window
         {
             _weatherForecastWindow.Close();
             _weatherForecastWindow = null;
+        }
+
+        if (_tideForecastWindow != null)
+        {
+            _tideForecastWindow.Close();
+            _tideForecastWindow = null;
         }
 
         _detailDate = null;

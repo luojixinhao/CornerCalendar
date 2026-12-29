@@ -35,6 +35,7 @@ public partial class WeatherDailyTrendChart : UserControl
     private TextBlock? _hoverDayText;
     private Run? _hoverHighRun;
     private Run? _hoverLowRun;
+    private bool _hoverIsSeed;
 
     public WeatherDailyTrendChart()
     {
@@ -103,6 +104,7 @@ public partial class WeatherDailyTrendChart : UserControl
         Point lowPoint = _lowPoints[nearestIndex];
         WeatherForecastDay day = _days[nearestIndex];
         double x = highPoint.X;
+        ApplyHoverSeedState(day.IsSeed);
 
         _hoverLine.X1 = x;
         _hoverLine.X2 = x;
@@ -215,6 +217,32 @@ public partial class WeatherDailyTrendChart : UserControl
             Canvas.SetTop(valueLabel, y - valueLabel.DesiredSize.Height / 2);
         }
 
+        int todayIndex = -1;
+        for (int index = 0; index < _days.Count; index++)
+        {
+            if (_days[index].Date.Date == DateTime.Today)
+            {
+                todayIndex = index;
+                break;
+            }
+        }
+
+        if (todayIndex >= 0)
+        {
+            double todayX = MapX(todayIndex);
+            Line todayLine = new()
+            {
+                X1 = todayX,
+                Y1 = plotTop,
+                X2 = todayX,
+                Y2 = plotBottom,
+                StrokeThickness = 1,
+                StrokeDashArray = new DoubleCollection { 2, 3 }
+            };
+            todayLine.SetResourceReference(Shape.StrokeProperty, "TodayAccentBrush");
+            ChartCanvas.Children.Add(todayLine);
+        }
+
         for (int index = 0; index < _days.Count; index++)
         {
             DateTime date = _days[index].Date.Date;
@@ -233,22 +261,37 @@ public partial class WeatherDailyTrendChart : UserControl
 
         Point[] highPoints = new Point[_days.Count];
         Point[] lowPoints = new Point[_days.Count];
+        bool[] seedStates = new bool[_days.Count];
         for (int index = 0; index < _days.Count; index++)
         {
             double x = MapX(index);
             highPoints[index] = new Point(x, MapY(_days[index].MaxTemperature));
             lowPoints[index] = new Point(x, MapY(_days[index].MinTemperature));
+            seedStates[index] = _days[index].IsSeed;
         }
 
         _highPoints = highPoints;
         _lowPoints = lowPoints;
-        AddCurve(lowPoints, "WeatherColdBrush", plotTop, plotBottom);
-        AddCurve(highPoints, "WeatherWarmBrush", plotTop, plotBottom);
+        AddCurve(
+            lowPoints,
+            seedStates,
+            "WeatherColdBrush",
+            "WeatherSeedColdBrush",
+            plotTop,
+            plotBottom);
+        AddCurve(
+            highPoints,
+            seedStates,
+            "WeatherWarmBrush",
+            "WeatherSeedWarmBrush",
+            plotTop,
+            plotBottom);
 
         for (int index = 0; index < _days.Count; index++)
         {
-            AddMarker(lowPoints[index], "WeatherColdBrush");
-            AddMarker(highPoints[index], "WeatherWarmBrush");
+            bool isSeed = seedStates[index];
+            AddMarker(lowPoints[index], isSeed ? "WeatherSeedColdBrush" : "WeatherColdBrush");
+            AddMarker(highPoints[index], isSeed ? "WeatherSeedWarmBrush" : "WeatherWarmBrush");
         }
 
         CreateHoverOverlay(plotTop, plotBottom);
@@ -264,6 +307,39 @@ public partial class WeatherDailyTrendChart : UserControl
         _hoverDayText = null;
         _hoverHighRun = null;
         _hoverLowRun = null;
+        _hoverIsSeed = false;
+    }
+
+    private void ApplyHoverSeedState(bool isSeed)
+    {
+        if (_hoverIsSeed == isSeed)
+            return;
+
+        _hoverIsSeed = isSeed;
+        if (_hoverHighMarker is not null)
+        {
+            _hoverHighMarker.SetResourceReference(
+                Shape.FillProperty,
+                isSeed ? "WeatherSeedWarmBrush" : "WeatherWarmBrush");
+        }
+        if (_hoverLowMarker is not null)
+        {
+            _hoverLowMarker.SetResourceReference(
+                Shape.FillProperty,
+                isSeed ? "WeatherSeedColdBrush" : "WeatherColdBrush");
+        }
+        if (_hoverHighRun is not null)
+        {
+            _hoverHighRun.SetResourceReference(
+                TextElement.ForegroundProperty,
+                isSeed ? "WeatherSeedWarmBrush" : "WeatherWarmBrush");
+        }
+        if (_hoverLowRun is not null)
+        {
+            _hoverLowRun.SetResourceReference(
+                TextElement.ForegroundProperty,
+                isSeed ? "WeatherSeedColdBrush" : "WeatherColdBrush");
+        }
     }
 
     private void CreateHoverOverlay(double plotTop, double plotBottom)
@@ -397,18 +473,68 @@ public partial class WeatherDailyTrendChart : UserControl
         return label;
     }
 
-    private void AddCurve(Point[] points, string brushKey, double minY, double maxY)
+    private void AddCurve(
+        Point[] points,
+        bool[] seedStates,
+        string brushKey,
+        string seedBrushKey,
+        double minY,
+        double maxY)
     {
-        ShapePath path = new()
+        if (points.Length < 2)
+            return;
+
+        Point[] control1 = new Point[points.Length - 1];
+        Point[] control2 = new Point[points.Length - 1];
+        for (int index = 0; index < points.Length - 1; index++)
         {
-            Data = CreateSmoothGeometry(points, minY, maxY),
-            StrokeThickness = 2,
-            StrokeStartLineCap = PenLineCap.Round,
-            StrokeEndLineCap = PenLineCap.Round,
-            StrokeLineJoin = PenLineJoin.Round
-        };
-        path.SetResourceReference(Shape.StrokeProperty, brushKey);
-        ChartCanvas.Children.Add(path);
+            Point previous = index == 0 ? points[index] : points[index - 1];
+            Point current = points[index];
+            Point next = points[index + 1];
+            Point following = index + 2 < points.Length ? points[index + 2] : next;
+            control1[index] = new Point(
+                current.X + (next.X - previous.X) / 6,
+                Math.Clamp(current.Y + (next.Y - previous.Y) / 6, minY, maxY));
+            control2[index] = new Point(
+                next.X - (following.X - current.X) / 6,
+                Math.Clamp(next.Y - (following.Y - current.Y) / 6, minY, maxY));
+        }
+
+        int segmentStart = 0;
+        while (segmentStart < points.Length - 1)
+        {
+            bool isSeedSegment = seedStates[segmentStart] && seedStates[segmentStart + 1];
+            int segmentEnd = segmentStart;
+            while (segmentEnd + 1 < points.Length - 1)
+            {
+                bool nextIsSeedSegment = seedStates[segmentEnd + 1] && seedStates[segmentEnd + 2];
+                if (nextIsSeedSegment != isSeedSegment)
+                    break;
+                segmentEnd++;
+            }
+
+            StreamGeometry geometry = new();
+            using (StreamGeometryContext context = geometry.Open())
+            {
+                context.BeginFigure(points[segmentStart], false, false);
+                for (int index = segmentStart; index <= segmentEnd; index++)
+                    context.BezierTo(control1[index], control2[index], points[index + 1], true, true);
+            }
+
+            geometry.Freeze();
+
+            ShapePath path = new()
+            {
+                Data = geometry,
+                StrokeThickness = 2,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round
+            };
+            path.SetResourceReference(Shape.StrokeProperty, isSeedSegment ? seedBrushKey : brushKey);
+            ChartCanvas.Children.Add(path);
+            segmentStart = segmentEnd + 1;
+        }
     }
 
     private void AddMarker(Point point, string brushKey)
@@ -422,31 +548,5 @@ public partial class WeatherDailyTrendChart : UserControl
         Canvas.SetLeft(marker, point.X - MarkerRadius);
         Canvas.SetTop(marker, point.Y - MarkerRadius);
         ChartCanvas.Children.Add(marker);
-    }
-
-    private static Geometry CreateSmoothGeometry(Point[] points, double minY, double maxY)
-    {
-        StreamGeometry geometry = new();
-        using (StreamGeometryContext context = geometry.Open())
-        {
-            context.BeginFigure(points[0], false, false);
-            for (int index = 0; index < points.Length - 1; index++)
-            {
-                Point previous = index == 0 ? points[index] : points[index - 1];
-                Point current = points[index];
-                Point next = points[index + 1];
-                Point following = index + 2 < points.Length ? points[index + 2] : next;
-                Point control1 = new(
-                    current.X + (next.X - previous.X) / 6,
-                    Math.Clamp(current.Y + (next.Y - previous.Y) / 6, minY, maxY));
-                Point control2 = new(
-                    next.X - (following.X - current.X) / 6,
-                    Math.Clamp(next.Y - (following.Y - current.Y) / 6, minY, maxY));
-                context.BezierTo(control1, control2, next, true, true);
-            }
-        }
-
-        geometry.Freeze();
-        return geometry;
     }
 }

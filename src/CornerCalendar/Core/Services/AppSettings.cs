@@ -153,6 +153,9 @@ public class AppSettings
     // 天气后台刷新频率（分钟）
     public int WeatherRefreshMinutes { get; set; } = 120;
 
+    // 是否启用潮汐功能，默认关闭
+    public bool TideEnabled { get; set; } = false;
+
     // 是否在日期详情中显示历史资料
     public bool ShowHistoryToday { get; set; } = true;
 
