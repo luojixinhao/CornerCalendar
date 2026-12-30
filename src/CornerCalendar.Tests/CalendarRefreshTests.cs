@@ -27,6 +27,25 @@ public class CalendarRefreshTests
     }
 
     [Fact]
+    public void IsCurrentMonth_TracksDisplayedMonthAndRaisesChange()
+    {
+        using CalendarViewModel calendar = new(new EmptyCalendarService(), new SenScheduleService(null));
+        List<string?> changed = new();
+        calendar.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(calendar.IsCurrentMonth))
+                changed.Add(e.PropertyName);
+        };
+
+        Assert.True(calendar.IsCurrentMonth);
+        calendar.NavigatePreviousMonth();
+        Assert.False(calendar.IsCurrentMonth);
+        Assert.NotEmpty(changed);
+        calendar.NavigateToToday();
+        Assert.True(calendar.IsCurrentMonth);
+    }
+
+    [Fact]
     public void NavigationPublishesOnlyCompleteGrids()
     {
         using CalendarViewModel calendar = new(new EmptyCalendarService(), new SenScheduleService(null));

@@ -63,14 +63,14 @@
                                     HorizontalAlignment="Right"
                                     VerticalAlignment="Center">
                             <Border Width="14" Height="2" CornerRadius="1"
-                                    Background="{DynamicResource TodayAccentBrush}"
+                                    Background="{DynamicResource WeatherWarmBrush}"
                                     VerticalAlignment="Center" />
                             <TextBlock Text="气温"
                                        Margin="5,0,12,0"
                                        FontSize="{DynamicResource FontSizeFootnote}"
                                        Foreground="{DynamicResource TextSecondaryBrush}" />
                             <Border Width="14" Height="2" CornerRadius="1"
-                                    Background="{DynamicResource WeatherWarmBrush}"
+                                    Background="{DynamicResource WeatherFeelsLikeBrush}"
                                     VerticalAlignment="Center" />
                             <TextBlock Text="体感"
                                        Margin="5,0,0,0"

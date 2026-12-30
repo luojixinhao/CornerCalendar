@@ -126,7 +126,7 @@ public partial class WeatherTrendChart : UserControl
         Point feelsLikePoint = _feelsLikePoints[nearestIndex];
         WeatherHourlyPoint source = _visiblePoints[nearestIndex];
         double x = temperaturePoint.X;
-        ApplyHoverSeedState(source.IsSeed);
+        ApplyHoverSeedState(ShouldUseSeedStyle(source, _centerTime));
 
         _hoverLine.X1 = x;
         _hoverLine.X2 = x;
@@ -135,8 +135,8 @@ public partial class WeatherTrendChart : UserControl
         Canvas.SetLeft(_hoverFeelsLikeMarker, feelsLikePoint.X - HoverMarkerRadius);
         Canvas.SetTop(_hoverFeelsLikeMarker, feelsLikePoint.Y - HoverMarkerRadius);
         _hoverTimeText.Text = FormatHoverTime(source.Time);
-        _hoverTemperatureRun.Text = $"{source.Temperature:F0}°";
-        _hoverFeelsLikeRun.Text = $"{source.FeelsLikeTemperature:F0}°";
+        _hoverTemperatureRun.Text = $"{source.Temperature:F1}°";
+        _hoverFeelsLikeRun.Text = $"{source.FeelsLikeTemperature:F1}°";
 
         _hoverCard.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         Size cardSize = _hoverCard.DesiredSize;
@@ -284,7 +284,7 @@ public partial class WeatherTrendChart : UserControl
             double x = MapX(point.Time);
             feelsLikePoints[index] = new Point(x, MapY(point.FeelsLikeTemperature));
             temperaturePoints[index] = new Point(x, MapY(point.Temperature));
-            seedStates[index] = point.IsSeed;
+            seedStates[index] = ShouldUseSeedStyle(point, _centerTime);
         }
 
         _temperaturePoints = temperaturePoints;
@@ -292,15 +292,15 @@ public partial class WeatherTrendChart : UserControl
         AddCurve(
             feelsLikePoints,
             seedStates,
-            "WeatherWarmBrush",
-            "WeatherSeedWarmBrush",
+            "WeatherFeelsLikeBrush",
+            "WeatherSeedFeelsLikeBrush",
             plotTop,
             plotBottom);
         AddCurve(
             temperaturePoints,
             seedStates,
-            "TodayAccentBrush",
-            "WeatherSeedAccentBrush",
+            "WeatherWarmBrush",
+            "WeatherSeedWarmBrush",
             plotTop,
             plotBottom);
 
@@ -314,10 +314,10 @@ public partial class WeatherTrendChart : UserControl
                 bool isSeed = seedStates[index];
                 AddMarker(
                     temperaturePoints[index],
-                    isSeed ? "WeatherSeedAccentBrush" : "TodayAccentBrush");
+                    isSeed ? "WeatherSeedWarmBrush" : "WeatherWarmBrush");
                 AddMarker(
                     feelsLikePoints[index],
-                    isSeed ? "WeatherSeedWarmBrush" : "WeatherWarmBrush");
+                    isSeed ? "WeatherSeedFeelsLikeBrush" : "WeatherFeelsLikeBrush");
             }
         }
 
@@ -359,25 +359,25 @@ public partial class WeatherTrendChart : UserControl
         {
             _hoverTemperatureMarker.SetResourceReference(
                 Shape.FillProperty,
-                isSeed ? "WeatherSeedAccentBrush" : "TodayAccentBrush");
+                isSeed ? "WeatherSeedWarmBrush" : "WeatherWarmBrush");
         }
         if (_hoverFeelsLikeMarker is not null)
         {
             _hoverFeelsLikeMarker.SetResourceReference(
                 Shape.FillProperty,
-                isSeed ? "WeatherSeedWarmBrush" : "WeatherWarmBrush");
+                isSeed ? "WeatherSeedFeelsLikeBrush" : "WeatherFeelsLikeBrush");
         }
         if (_hoverTemperatureRun is not null)
         {
             _hoverTemperatureRun.SetResourceReference(
                 TextElement.ForegroundProperty,
-                isSeed ? "WeatherSeedAccentBrush" : "TodayAccentBrush");
+                isSeed ? "WeatherSeedWarmBrush" : "WeatherWarmBrush");
         }
         if (_hoverFeelsLikeRun is not null)
         {
             _hoverFeelsLikeRun.SetResourceReference(
                 TextElement.ForegroundProperty,
-                isSeed ? "WeatherSeedWarmBrush" : "WeatherWarmBrush");
+                isSeed ? "WeatherSeedFeelsLikeBrush" : "WeatherFeelsLikeBrush");
         }
     }
 
@@ -396,11 +396,11 @@ public partial class WeatherTrendChart : UserControl
         ChartCanvas.Children.Add(hoverLine);
         _hoverLine = hoverLine;
 
-        Ellipse temperatureMarker = CreateHoverMarker("TodayAccentBrush");
+        Ellipse temperatureMarker = CreateHoverMarker("WeatherWarmBrush");
         ChartCanvas.Children.Add(temperatureMarker);
         _hoverTemperatureMarker = temperatureMarker;
 
-        Ellipse feelsLikeMarker = CreateHoverMarker("WeatherWarmBrush");
+        Ellipse feelsLikeMarker = CreateHoverMarker("WeatherFeelsLikeBrush");
         ChartCanvas.Children.Add(feelsLikeMarker);
         _hoverFeelsLikeMarker = feelsLikeMarker;
 
@@ -430,7 +430,7 @@ public partial class WeatherTrendChart : UserControl
         temperatureLabel.SetResourceReference(TextElement.ForegroundProperty, "TextSecondaryBrush");
         valueText.Inlines.Add(temperatureLabel);
         Run temperatureValue = new();
-        temperatureValue.SetResourceReference(TextElement.ForegroundProperty, "TodayAccentBrush");
+        temperatureValue.SetResourceReference(TextElement.ForegroundProperty, "WeatherWarmBrush");
         valueText.Inlines.Add(temperatureValue);
         _hoverTemperatureRun = temperatureValue;
 
@@ -438,7 +438,7 @@ public partial class WeatherTrendChart : UserControl
         separator.SetResourceReference(TextElement.ForegroundProperty, "TextSecondaryBrush");
         valueText.Inlines.Add(separator);
         Run feelsLikeValue = new();
-        feelsLikeValue.SetResourceReference(TextElement.ForegroundProperty, "WeatherWarmBrush");
+        feelsLikeValue.SetResourceReference(TextElement.ForegroundProperty, "WeatherFeelsLikeBrush");
         valueText.Inlines.Add(feelsLikeValue);
         _hoverFeelsLikeRun = feelsLikeValue;
 
@@ -495,6 +495,11 @@ public partial class WeatherTrendChart : UserControl
         label.SetResourceReference(TextBlock.FontSizeProperty, "FontSizeCaption");
         label.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
         return label;
+    }
+
+    internal static bool ShouldUseSeedStyle(WeatherHourlyPoint point, DateTime centerTime)
+    {
+        return point.IsSeed || (point.Time < centerTime && !point.IsObserved);
     }
 
     private void AddCurve(

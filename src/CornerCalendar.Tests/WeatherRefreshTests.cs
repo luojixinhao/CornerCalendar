@@ -167,8 +167,46 @@ public sealed class WeatherRefreshTests
         Assert.Equal(currentHour, updated.Hourly[0].Time);
         Assert.Equal(9.51, updated.Hourly[0].Temperature, 3);
         Assert.Equal(6.67, updated.Hourly[0].FeelsLikeTemperature, 3);
+        Assert.True(updated.Hourly[0].IsObserved);
+        Assert.False(updated.Hourly[1].IsObserved);
         Assert.Equal(13.36, updated.Hourly[1].Temperature, 3);
         Assert.Equal(currentHour, updated.HourlyReferenceTime);
+    }
+
+    [Fact]
+    public void 旧版小时缓存将参考时间之前的非种子点迁移为已观测()
+    {
+        DateTime reference = new(2026, 12, 30, 8, 0, 0);
+        WeatherInfo weather = new(
+            "淡水",
+            9.51,
+            "多云",
+            WeatherIconKind.Cloudy,
+            6.67,
+            60,
+            8,
+            0,
+            40,
+            1.0,
+            10.0,
+            20000,
+            Array.Empty<WeatherForecastDay>(),
+            null,
+            new[]
+            {
+                new WeatherHourlyPoint(reference.AddHours(-2), 1.0, 0.0, IsSeed: true),
+                new WeatherHourlyPoint(reference.AddHours(-1), 2.0, 1.0),
+                new WeatherHourlyPoint(reference.AddHours(1), 3.0, 2.0)
+            },
+            reference);
+
+        WeatherInfo migrated = WeatherService.MarkLegacyObservedWeather(weather);
+
+        Assert.NotNull(migrated.Hourly);
+        Assert.True(migrated.Hourly![0].IsSeed);
+        Assert.False(migrated.Hourly[0].IsObserved);
+        Assert.True(migrated.Hourly[1].IsObserved);
+        Assert.False(migrated.Hourly[2].IsObserved);
     }
 
     [Fact]

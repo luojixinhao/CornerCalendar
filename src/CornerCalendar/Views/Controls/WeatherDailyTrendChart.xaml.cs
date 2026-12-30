@@ -113,8 +113,8 @@ public partial class WeatherDailyTrendChart : UserControl
         Canvas.SetLeft(_hoverLowMarker, lowPoint.X - HoverMarkerRadius);
         Canvas.SetTop(_hoverLowMarker, lowPoint.Y - HoverMarkerRadius);
         _hoverDayText.Text = FormatHoverDay(day.Date.Date);
-        _hoverHighRun.Text = $"{day.MaxTemperature:F0}°";
-        _hoverLowRun.Text = $"{day.MinTemperature:F0}°";
+        _hoverHighRun.Text = $"{day.MaxTemperature:F1}°";
+        _hoverLowRun.Text = $"{day.MinTemperature:F1}°";
 
         _hoverCard.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         Size cardSize = _hoverCard.DesiredSize;

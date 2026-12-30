@@ -103,6 +103,18 @@ internal static class WeatherHourlyHistoryService
             .ToList();
     }
 
+    internal static List<WeatherHourlyPoint> MarkLegacyObservedPoints(
+        IReadOnlyList<WeatherHourlyPoint> points,
+        DateTime referenceTime)
+    {
+        return points
+            .Select(point => point.Time < referenceTime && !point.IsSeed
+                ? point with { IsObserved = true }
+                : point)
+            .OrderBy(point => point.Time)
+            .ToList();
+    }
+
     internal static WeatherInfo MergeForCurve(WeatherInfo weather, IReadOnlyList<WeatherHourlyPoint>? previous)
     {
         DateTime? referenceTime = ResolveReferenceTime(weather);
@@ -183,6 +195,7 @@ internal static class WeatherHourlyHistoryService
 
             string json = File.ReadAllText(HistoryPath);
             bool hasSeedMarkers = json.Contains("\"IsSeed\"", StringComparison.Ordinal);
+            bool hasObservedMarkers = json.Contains("\"IsObserved\"", StringComparison.Ordinal);
             Dictionary<string, List<WeatherHourlyPoint>>? saved =
                 JsonSerializer.Deserialize<Dictionary<string, List<WeatherHourlyPoint>>>(json);
             if (saved == null)
@@ -198,6 +211,11 @@ internal static class WeatherHourlyHistoryService
                 if (!hasSeedMarkers && key.StartsWith("qweather://", StringComparison.OrdinalIgnoreCase))
                 {
                     History[key] = MarkLegacySeedPoints(points, currentHour);
+                    migrated = true;
+                }
+                else if (!hasObservedMarkers)
+                {
+                    History[key] = MarkLegacyObservedPoints(points, currentHour);
                     migrated = true;
                 }
                 else

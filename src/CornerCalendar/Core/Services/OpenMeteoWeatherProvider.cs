@@ -77,6 +77,9 @@ internal sealed class OpenMeteoWeatherProvider : IWeatherProvider
         (string description, WeatherIconKind iconKind) = MapWeatherCode(weatherCode);
         List<WeatherForecastDay> forecast = ParseForecast(document.RootElement);
         List<WeatherHourlyPoint> hourly = ParseHourly(document.RootElement);
+        DateTime? hourlyReferenceTime = ResolveHourlyReferenceTime(document.RootElement, hourly);
+        if (hourlyReferenceTime.HasValue)
+            hourly = MarkPastHoursObserved(hourly, hourlyReferenceTime.Value);
 
         return new WeatherInfo(
             city,
@@ -93,7 +96,7 @@ internal sealed class OpenMeteoWeatherProvider : IWeatherProvider
             visibility,
             forecast,
             Hourly: hourly,
-            HourlyReferenceTime: ResolveHourlyReferenceTime(document.RootElement, hourly));
+            HourlyReferenceTime: hourlyReferenceTime);
     }
 
     internal static string NormalizeWeatherApiUrl(string? weatherApiUrl)
@@ -193,6 +196,15 @@ internal sealed class OpenMeteoWeatherProvider : IWeatherProvider
         }
 
         return hourly;
+    }
+
+    internal static List<WeatherHourlyPoint> MarkPastHoursObserved(
+        IReadOnlyList<WeatherHourlyPoint> hourly,
+        DateTime referenceTime)
+    {
+        return hourly
+            .Select(point => point.Time <= referenceTime ? point with { IsObserved = true } : point)
+            .ToList();
     }
 
     internal static DateTime? ResolveHourlyReferenceTime(

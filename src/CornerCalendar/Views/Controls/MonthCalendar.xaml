@@ -40,13 +40,32 @@
                         Cursor="Hand"
                         VerticalAlignment="Center"
                         ToolTip="回到今天">
-                    <Border Background="{DynamicResource TodayAccentBrush}"
-                            CornerRadius="11"
+                    <Border CornerRadius="11"
                             Padding="12,3">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Background" Value="{DynamicResource TodayButtonMutedBrush}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsCurrentMonth}" Value="False">
+                                        <Setter Property="Background" Value="{DynamicResource TodayButtonHighlightBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
                         <TextBlock Text="今天"
                                    FontSize="{DynamicResource FontSizeSecondary}"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextOnAccentBrush}" />
+                                   FontWeight="SemiBold">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsCurrentMonth}" Value="False">
+                                            <Setter Property="Foreground" Value="{DynamicResource TextOnAccentBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                     </Border>
                 </Button>
 

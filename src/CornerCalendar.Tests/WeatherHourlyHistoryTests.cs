@@ -1,11 +1,51 @@
 using CornerCalendar.Core.Models;
 using CornerCalendar.Core.Services;
+using CornerCalendar.Views.Controls;
 using Xunit;
 
 namespace CornerCalendar.Tests;
 
 public sealed class WeatherHourlyHistoryTests
 {
+    [Fact]
+    public void 未实际更新的过去小时使用种子样式而未来预报保持亮色()
+    {
+        DateTime reference = new(2026, 12, 30, 8, 0, 0);
+        WeatherHourlyPoint pastForecast = new(reference.AddHours(-1), 1.0, 0.0);
+        WeatherHourlyPoint pastObserved = new(
+            reference.AddHours(-2),
+            2.0,
+            1.0,
+            IsObserved: true);
+        WeatherHourlyPoint futureForecast = new(reference.AddHours(1), 3.0, 2.0);
+        WeatherHourlyPoint pastSeed = new(reference.AddHours(-3), 4.0, 3.0, IsSeed: true);
+
+        Assert.True(WeatherTrendChart.ShouldUseSeedStyle(pastForecast, reference));
+        Assert.False(WeatherTrendChart.ShouldUseSeedStyle(pastObserved, reference));
+        Assert.False(WeatherTrendChart.ShouldUseSeedStyle(futureForecast, reference));
+        Assert.True(WeatherTrendChart.ShouldUseSeedStyle(pastSeed, reference));
+    }
+
+    [Fact]
+    public void 旧版小时历史将过去非种子点迁移为已观测()
+    {
+        DateTime reference = new(2026, 12, 30, 8, 0, 0);
+        List<WeatherHourlyPoint> legacy = new()
+        {
+            new WeatherHourlyPoint(reference.AddHours(-2), 1.0, 0.0, IsSeed: true),
+            new WeatherHourlyPoint(reference.AddHours(-1), 2.0, 1.0),
+            new WeatherHourlyPoint(reference.AddHours(1), 3.0, 2.0)
+        };
+
+        List<WeatherHourlyPoint> migrated =
+            WeatherHourlyHistoryService.MarkLegacyObservedPoints(legacy, reference);
+
+        Assert.True(migrated[0].IsSeed);
+        Assert.False(migrated[0].IsObserved);
+        Assert.True(migrated[1].IsObserved);
+        Assert.False(migrated[2].IsObserved);
+    }
+
     [Fact]
     public void 合并本地历史后补齐过去小时并保留最新数据()
     {

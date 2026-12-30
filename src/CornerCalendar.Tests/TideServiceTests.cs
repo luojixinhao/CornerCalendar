@@ -311,6 +311,18 @@ public sealed class TideServiceTests
     }
 
     [Fact]
+    public void 潮汐手动刷新冷却为十二小时()
+    {
+        DateTime lastUpdated = new(2026, 12, 29, 9, 39, 0, DateTimeKind.Utc);
+
+        Assert.Equal(TimeSpan.FromHours(12), TideService.GetManualRefreshCooldownRemaining(lastUpdated, lastUpdated));
+        Assert.Equal(TimeSpan.FromHours(1), TideService.GetManualRefreshCooldownRemaining(lastUpdated, lastUpdated.AddHours(11)));
+        Assert.Equal(TimeSpan.Zero, TideService.GetManualRefreshCooldownRemaining(lastUpdated, lastUpdated.AddHours(12)));
+        Assert.Equal(TimeSpan.Zero, TideService.GetManualRefreshCooldownRemaining(null, lastUpdated));
+        Assert.Equal(TimeSpan.FromHours(12), TideService.GetManualRefreshCooldownRemaining(lastUpdated.AddHours(1), lastUpdated));
+    }
+
+    [Fact]
     public void 刷新时只保留今天前两天的潮汐历史()
     {
         DateTime today = new(2027, 1, 3);

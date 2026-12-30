@@ -69,6 +69,25 @@ public sealed class OpenMeteoWeatherTests
     }
 
     [Fact]
+    public void MarkPastHoursObserved_仅标记参考时间及之前的小时()
+    {
+        DateTime reference = new(2026, 12, 28, 19, 0, 0);
+        List<WeatherHourlyPoint> hourly = new()
+        {
+            new WeatherHourlyPoint(reference.AddHours(-1), 1.0, 0.0),
+            new WeatherHourlyPoint(reference, 2.0, 1.0),
+            new WeatherHourlyPoint(reference.AddHours(1), 3.0, 2.0)
+        };
+
+        List<WeatherHourlyPoint> marked =
+            OpenMeteoWeatherProvider.MarkPastHoursObserved(hourly, reference);
+
+        Assert.True(marked[0].IsObserved);
+        Assert.True(marked[1].IsObserved);
+        Assert.False(marked[2].IsObserved);
+    }
+
+    [Fact]
     public void ResolveHourlyReferenceTime_UsesCurrentLocalHour()
     {
         const string json = """

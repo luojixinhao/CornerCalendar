@@ -11,7 +11,10 @@ public static class TideService
 {
     public const int ForecastDayCount = 10;
     public const double StationSearchRadiusKm = 50;
+    public const int ManualRefreshCooldownHours = 12;
     private const int MaxConcurrentRequests = 4;
+    private static readonly TimeSpan ManualRefreshCooldown =
+        TimeSpan.FromHours(ManualRefreshCooldownHours);
 
     private static readonly object CacheSync = new();
     private static readonly Dictionary<string, TideForecast> Cache = new(StringComparer.OrdinalIgnoreCase);
@@ -52,6 +55,21 @@ public static class TideService
             ? normalized
             : (options.ApiHost ?? string.Empty).Trim();
         return WeatherService.BuildCacheKey($"qweather-tide://{host}", location);
+    }
+
+    internal static TimeSpan GetManualRefreshCooldownRemaining(
+        DateTime? lastUpdatedAtUtc,
+        DateTime utcNow)
+    {
+        if (lastUpdatedAtUtc is not DateTime lastUpdated)
+            return TimeSpan.Zero;
+
+        DateTime availableAt = lastUpdated + ManualRefreshCooldown;
+        if (utcNow >= availableAt)
+            return TimeSpan.Zero;
+
+        TimeSpan remaining = availableAt - utcNow;
+        return remaining > ManualRefreshCooldown ? ManualRefreshCooldown : remaining;
     }
 
     internal static string BuildTideRequestUrl(string host, string stationId, DateTime date)

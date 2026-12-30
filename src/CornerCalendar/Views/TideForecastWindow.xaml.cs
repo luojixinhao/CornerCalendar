@@ -9,6 +9,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace CornerCalendar.Views;
 
@@ -20,10 +21,13 @@ public partial class TideForecastWindow : Window
     private TideForecast? _forecast;
     private CancellationTokenSource? _loadCts;
     private string _locationName = string.Empty;
+    private readonly DispatcherTimer _refreshCooldownTimer = new();
 
     public TideForecastWindow()
     {
         InitializeComponent();
+        _refreshCooldownTimer.Tick += OnRefreshCooldownTimerTick;
+        IsVisibleChanged += OnWindowVisibleChanged;
     }
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
@@ -51,6 +55,7 @@ public partial class TideForecastWindow : Window
         if (!IsVisible)
             Show();
         WindowPositionHelper.PositionLeftAligned(this, mainPanel);
+        UpdateRefreshButtonState();
         if (locationChanged || (_forecast == null && !IsLoadingLocation(location)))
             StartLoad(forceRefresh: false);
     }
@@ -75,6 +80,7 @@ public partial class TideForecastWindow : Window
         _forecast = null;
         RenderEmpty();
         UpdateHeader();
+        UpdateRefreshButtonState();
         StartLoad(forceRefresh: false);
     }
 
@@ -160,10 +166,55 @@ public partial class TideForecastWindow : Window
             {
                 _loadCts = null;
                 _loadingLocation = null;
-                RefreshTideButton.IsEnabled = true;
                 cts.Dispose();
+                UpdateRefreshButtonState();
             }
         }
+    }
+
+    private void UpdateRefreshButtonState()
+    {
+        _refreshCooldownTimer.Stop();
+        if (_loadCts != null)
+        {
+            RefreshTideButton.IsEnabled = false;
+            return;
+        }
+
+        TimeSpan remaining = TideService.GetManualRefreshCooldownRemaining(
+            _forecast?.UpdatedAtUtc,
+            DateTime.UtcNow);
+        if (remaining > TimeSpan.Zero)
+        {
+            DateTime availableAt = DateTime.UtcNow + remaining;
+            RefreshTideButton.IsEnabled = false;
+            RefreshTideButton.ToolTip =
+                $"每 {TideService.ManualRefreshCooldownHours} 小时可刷新一次，" +
+                $"{availableAt.ToLocalTime().ToString("M/d HH:mm", CultureInfo.InvariantCulture)} 后可再次刷新";
+            if (IsVisible)
+            {
+                _refreshCooldownTimer.Interval = remaining + TimeSpan.FromSeconds(1);
+                _refreshCooldownTimer.Start();
+            }
+            return;
+        }
+
+        RefreshTideButton.IsEnabled = true;
+        RefreshTideButton.ToolTip = "刷新潮汐数据";
+    }
+
+    private void OnRefreshCooldownTimerTick(object? sender, EventArgs e)
+    {
+        _refreshCooldownTimer.Stop();
+        UpdateRefreshButtonState();
+    }
+
+    private void OnWindowVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (IsVisible)
+            UpdateRefreshButtonState();
+        else
+            _refreshCooldownTimer.Stop();
     }
 
     private static string FormatErrorMessage(Exception exception)
@@ -236,6 +287,14 @@ public partial class TideForecastWindow : Window
     private void OnRefreshClick(object sender, RoutedEventArgs e)
     {
         e.Handled = true;
+        if (_loadCts != null)
+            return;
+        if (TideService.GetManualRefreshCooldownRemaining(_forecast?.UpdatedAtUtc, DateTime.UtcNow) > TimeSpan.Zero)
+        {
+            UpdateRefreshButtonState();
+            return;
+        }
+
         StartLoad(forceRefresh: true);
     }
 
@@ -247,6 +306,9 @@ public partial class TideForecastWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        _refreshCooldownTimer.Stop();
+        IsVisibleChanged -= OnWindowVisibleChanged;
+        _refreshCooldownTimer.Tick -= OnRefreshCooldownTimerTick;
         if (_loadCts != null)
         {
             try

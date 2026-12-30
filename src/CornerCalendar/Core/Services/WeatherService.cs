@@ -206,7 +206,8 @@ public static class WeatherService
         hourly.Add(new WeatherHourlyPoint(
             currentHour,
             weather.Temperature,
-            weather.FeelsLikeTemperature));
+            weather.FeelsLikeTemperature,
+            IsObserved: true));
         hourly.Sort((left, right) => left.Time.CompareTo(right.Time));
 
         return weather with
@@ -291,6 +292,26 @@ public static class WeatherService
         };
     }
 
+    internal static WeatherInfo MarkLegacyObservedWeather(WeatherInfo weather)
+    {
+        if (weather.HourlyReferenceTime is not DateTime reference
+            || weather.Hourly is not { Count: > 0 })
+        {
+            return weather;
+        }
+
+        DateTime referenceHour = new(
+            reference.Year,
+            reference.Month,
+            reference.Day,
+            reference.Hour,
+            0,
+            0);
+        IReadOnlyList<WeatherHourlyPoint> hourly =
+            WeatherHourlyHistoryService.MarkLegacyObservedPoints(weather.Hourly, referenceHour);
+        return weather with { Hourly = hourly };
+    }
+
     private static CachedWeather? GetCachedWeather(string cacheKey)
     {
         EnsureCacheLoaded();
@@ -343,6 +364,7 @@ public static class WeatherService
 
                 string json = File.ReadAllText(CachePath);
                 bool hasSeedMarkers = json.Contains("\"IsSeed\"", StringComparison.Ordinal);
+                bool hasObservedMarkers = json.Contains("\"IsObserved\"", StringComparison.Ordinal);
                 Dictionary<string, CachedWeather>? saved = JsonSerializer.Deserialize<Dictionary<string, CachedWeather>>(json);
                 if (saved == null)
                     return;
@@ -355,6 +377,10 @@ public static class WeatherService
                         && key.StartsWith("qweather://", StringComparison.OrdinalIgnoreCase))
                     {
                         value.Weather = MarkLegacySeedWeather(value.Weather);
+                    }
+                    else if (!hasObservedMarkers)
+                    {
+                        value.Weather = MarkLegacyObservedWeather(value.Weather);
                     }
                     Cache[key] = value;
                 }

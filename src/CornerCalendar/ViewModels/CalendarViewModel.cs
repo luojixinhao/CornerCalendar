@@ -45,7 +45,12 @@ public class CalendarViewModel : INotifyPropertyChanged, IDisposable
     public int Year
     {
         get => _year;
-        set { _year = value; OnPropertyChanged(); }
+        set
+        {
+            _year = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsCurrentMonth));
+        }
     }
 
     /// <summary>
@@ -54,8 +59,19 @@ public class CalendarViewModel : INotifyPropertyChanged, IDisposable
     public int Month
     {
         get => _month;
-        set { _month = value; OnPropertyChanged(); }
+        set
+        {
+            _month = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsCurrentMonth));
+        }
     }
+
+    /// <summary>
+    /// 当前显示的月份是否为今天所在的月份
+    /// </summary>
+    public bool IsCurrentMonth
+        => Year == DateTime.Today.Year && Month == DateTime.Today.Month;
 
     /// <summary>
     /// 月份显示文本，如 "2025年5月"
@@ -450,6 +466,7 @@ public class CalendarViewModel : INotifyPropertyChanged, IDisposable
             UpdateMonthDisplay();
         }
 
+        OnPropertyChanged(nameof(IsCurrentMonth));
         await RefreshDataAsync();
     }
 

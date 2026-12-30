@@ -271,7 +271,7 @@ internal sealed class QWeatherWeatherProvider : IWeatherProvider
             referenceTime = new DateTime(now.Year, now.Month, now.Day, now.Hour, 0, 0);
         }
         hourly.RemoveAll(point => point.Time == referenceTime);
-        hourly.Insert(0, new WeatherHourlyPoint(referenceTime, temperature, feelsLikeTemperature));
+        hourly.Insert(0, new WeatherHourlyPoint(referenceTime, temperature, feelsLikeTemperature, IsObserved: true));
 
         return new WeatherInfo(
             city,

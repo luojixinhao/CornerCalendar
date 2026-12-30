@@ -16,16 +16,20 @@
 
     <!-- 强调色 -->
     <Color x:Key="TodayAccentColor">#FF0078D4</Color>
+    <Color x:Key="TodayButtonHighlightColor">#FFD83B01</Color>
+    <Color x:Key="TodayButtonMutedColor">#FFE5E5E5</Color>
     <Color x:Key="LunarLabelColor">#FF0078D4</Color>
     <Color x:Key="LunarMonthColor">#FFC24B8A</Color>
     <Color x:Key="LunarDayColor">#FF00897B</Color>
     <Color x:Key="WeatherColdTextColor">#FF0078D4</Color>
     <Color x:Key="WeatherWarmTextColor">#FFD13438</Color>
+    <Color x:Key="WeatherFeelsLikeColor">#FFD97706</Color>
     <Color x:Key="WeatherHumidityTextColor">#FF00897B</Color>
     <!-- 种子缓存曲线：对应正常色压暗两级 -->
     <Color x:Key="WeatherSeedAccentColor">#FF005494</Color>
     <Color x:Key="WeatherSeedColdColor">#FF005494</Color>
     <Color x:Key="WeatherSeedWarmColor">#FF922427</Color>
+    <Color x:Key="WeatherSeedFeelsLikeColor">#FF985304</Color>
     <!-- 潮汐低水位分档：0.3m 红、0.5m 橙、0.7m 浅橙、1m 灰白；背景色带较前景暗两级 -->
     <Color x:Key="TideThreshold03Color">#FFD13438</Color>
     <Color x:Key="TideThreshold05Color">#FFFF8C00</Color>
@@ -89,15 +93,19 @@
     <SolidColorBrush x:Key="BackgroundBrush" Color="{StaticResource BackgroundColor}" />
     <SolidColorBrush x:Key="CardBackgroundBrush" Color="{StaticResource CardBackgroundColor}" />
     <SolidColorBrush x:Key="TodayAccentBrush" Color="{StaticResource TodayAccentColor}" />
+    <SolidColorBrush x:Key="TodayButtonHighlightBrush" Color="{StaticResource TodayButtonHighlightColor}" />
+    <SolidColorBrush x:Key="TodayButtonMutedBrush" Color="{StaticResource TodayButtonMutedColor}" />
     <SolidColorBrush x:Key="LunarLabelBrush" Color="{StaticResource LunarLabelColor}" />
     <SolidColorBrush x:Key="LunarMonthBrush" Color="{StaticResource LunarMonthColor}" />
     <SolidColorBrush x:Key="LunarDayBrush" Color="{StaticResource LunarDayColor}" />
     <SolidColorBrush x:Key="WeatherColdBrush" Color="{StaticResource WeatherColdTextColor}" />
     <SolidColorBrush x:Key="WeatherWarmBrush" Color="{StaticResource WeatherWarmTextColor}" />
+    <SolidColorBrush x:Key="WeatherFeelsLikeBrush" Color="{StaticResource WeatherFeelsLikeColor}" />
     <SolidColorBrush x:Key="WeatherHumidityBrush" Color="{StaticResource WeatherHumidityTextColor}" />
     <SolidColorBrush x:Key="WeatherSeedAccentBrush" Color="{StaticResource WeatherSeedAccentColor}" />
     <SolidColorBrush x:Key="WeatherSeedColdBrush" Color="{StaticResource WeatherSeedColdColor}" />
     <SolidColorBrush x:Key="WeatherSeedWarmBrush" Color="{StaticResource WeatherSeedWarmColor}" />
+    <SolidColorBrush x:Key="WeatherSeedFeelsLikeBrush" Color="{StaticResource WeatherSeedFeelsLikeColor}" />
     <SolidColorBrush x:Key="TideThreshold03Brush" Color="{StaticResource TideThreshold03Color}" />
     <SolidColorBrush x:Key="TideThreshold05Brush" Color="{StaticResource TideThreshold05Color}" />
     <SolidColorBrush x:Key="TideThreshold07Brush" Color="{StaticResource TideThreshold07Color}" />

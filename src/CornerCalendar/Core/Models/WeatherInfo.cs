@@ -44,7 +44,8 @@ public sealed record WeatherHourlyPoint(
     DateTime Time,
     double Temperature,
     double FeelsLikeTemperature,
-    bool IsSeed = false);
+    bool IsSeed = false,
+    bool IsObserved = false);
 
 /// <summary>
 /// 一天的天气预报。
